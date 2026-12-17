@@ -197,8 +197,53 @@ export function DealCard({ deal, index, highlight }: Props) {
             {deal.notes}
           </Text>
         ) : null}
+
+        {deal.insight ? <InsightRow deal={deal} /> : null}
       </Pressable>
     </Animated.View>
+  );
+}
+
+/**
+ * O que a IA viu na oferta: nota de compra, motivos e o alerta, quando houver.
+ * Some quando nao ha nada alem da nota a dizer, para o feed nao virar ruido.
+ */
+function InsightRow({ deal }: { deal: Deal }) {
+  const styles = useStyles();
+  const insight = deal.insight;
+
+  if (!insight) {
+    return null;
+  }
+
+  const details = [...insight.reasons];
+  if (insight.cheaperElsewhere) {
+    details.unshift(
+      `Mesmo produto por ${currency.format(insight.cheaperElsewhere.price)} na ${insight.cheaperElsewhere.store}`
+    );
+  }
+
+  if (details.length === 0 && !insight.warning) {
+    return null;
+  }
+
+  return (
+    <View style={styles.insight}>
+      <View style={styles.insightHeader}>
+        <Text style={styles.insightBadge}>{insight.source === "claude" ? "IA · CLAUDE" : "IA"}</Text>
+        <Text style={styles.insightScore}>nota de compra {insight.aiScore}</Text>
+      </View>
+      {details.length > 0 ? (
+        <Text style={styles.insightText} numberOfLines={2}>
+          {details.slice(0, 2).join(" · ")}
+        </Text>
+      ) : null}
+      {insight.warning ? (
+        <Text style={styles.insightWarning} numberOfLines={2}>
+          {insight.warning}
+        </Text>
+      ) : null}
+    </View>
   );
 }
 
@@ -490,5 +535,45 @@ const useStyles = createThemedStyles((palette) => ({
     fontSize: 12,
     lineHeight: 17,
     color: palette.inkFaint
+  },
+  insight: {
+    marginTop: 10,
+    paddingTop: 8,
+    borderTopWidth: 1,
+    borderTopColor: palette.border,
+    gap: 3
+  },
+  insightHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8
+  },
+  insightBadge: {
+    fontSize: 10,
+    fontWeight: "900",
+    letterSpacing: 0.4,
+    color: palette.info,
+    backgroundColor: palette.infoSoft,
+    borderRadius: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    overflow: "hidden"
+  },
+  insightScore: {
+    fontSize: 11,
+    fontWeight: "700",
+    color: palette.inkSoft,
+    fontVariant: ["tabular-nums"]
+  },
+  insightText: {
+    fontSize: 12,
+    lineHeight: 17,
+    color: palette.inkFaint
+  },
+  insightWarning: {
+    fontSize: 12,
+    lineHeight: 17,
+    fontWeight: "700",
+    color: palette.warn
   }
 }));

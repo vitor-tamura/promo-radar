@@ -1,5 +1,6 @@
 import { MarketOffer } from "../../types";
-import { fetchPageHtml } from "../httpClient";
+import { assertNotBotWall, fetchPageHtml } from "../httpClient";
+import { readStructuredOffers } from "./structuredData";
 import { decodeEntities, parseBrlNumber, sanitizeListPrice, keywordTasks, SearchProvider } from "./types";
 
 const STORE_NAME = "Amazon";
@@ -75,15 +76,22 @@ export const amazonProvider: SearchProvider = {
       return [];
     }
 
-    const html = await fetchPageHtml(`https://www.amazon.com.br/s?k=${encodeURIComponent(query)}`, {
-      allowProxy: false
-    });
+    const url = `https://www.amazon.com.br/s?k=${encodeURIComponent(query)}`;
+    // Captcha chega com status 200: sem esta checagem a Amazon parecia "sem resultado".
+    const html = assertNotBotWall(await fetchPageHtml(url, { allowProxy: false }), STORE_NAME);
 
-    return html
+    const offers = html
       .split(CARD_SPLIT)
       .filter((block) => block.includes(RESULT_MARKER))
       .map(toOffer)
       .filter((offer): offer is MarketOffer => Boolean(offer))
       .slice(0, MAX_RESULTS);
+
+    return offers.length > 0
+      ? offers
+      : readStructuredOffers(html, { store: STORE_NAME, provider: STORE_NAME, keyPrefix: "amazon", baseUrl: url }).slice(
+          0,
+          MAX_RESULTS
+        );
   }
 };

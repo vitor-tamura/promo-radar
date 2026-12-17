@@ -1,5 +1,5 @@
 import { MarketOffer } from "../../types";
-import { fetchPageHtml } from "../httpClient";
+import { assertNotBotWall, canFetchJson, fetchPageHtml } from "../httpClient";
 import { isAppOnly, looksLikePriceError, searchPromobit } from "./promobitSearch";
 import {
   decodeEntities,
@@ -167,7 +167,7 @@ const fetchStore = async (slug: string): Promise<MarketOffer[]> => {
 };
 
 const fetchCategory = async (slug: string): Promise<MarketOffer[]> => {
-  const html = await fetchPageHtml(`${BASE_URL}/promocoes/${slug}/`);
+  const html = assertNotBotWall(await fetchPageHtml(`${BASE_URL}/promocoes/${slug}/`), PROVIDER_NAME);
   const props = readPageProps(html);
 
   return [...(props.serverOffers?.offers ?? []), ...(props.serverFeaturedOffers ?? [])]
@@ -195,8 +195,15 @@ const SEARCH_PREFIX = "q:";
 /** Marca a consulta que varre a pagina de uma loja. */
 const STORE_PREFIX = "loja:";
 
+/**
+ * A busca do site e uma API JSON. No navegador sem servidor proprio ela nao tem
+ * como responder (politica de origem), e enfileirar a consulta so produzia uma
+ * falha por termo no painel. Ali as secoes, que sao HTML, continuam valendo.
+ */
 const searchTasks = (keywords: string[]): SearchTaskSpec[] =>
-  keywords
+  !canFetchJson()
+    ? []
+    : keywords
     .map((keyword) => keyword.trim())
     .filter(Boolean)
     .map((keyword) => ({
@@ -222,7 +229,11 @@ export const promobitProvider: SearchProvider = {
   ],
   // Busca dirigida nao passa pelas secoes: quem procura um produto nao quer a
   // vitrine do dia junto.
-  buildFocusTasks: (term) => searchTasks([term]),
+  // Sem a API de busca disponivel, a secao que casa com o termo e o melhor que da.
+  buildFocusTasks: (term) => {
+    const tasks = searchTasks([term]);
+    return tasks.length > 0 ? tasks : pickCategories([term]);
+  },
   buildStoreTasks: (stores) =>
     stores.map((store) => ({
       query: `${STORE_PREFIX}${store.promobitSlug}`,

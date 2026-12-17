@@ -99,6 +99,89 @@ senao a tela pisca branca ao abrir no escuro: o popup da extensao tem
 assim que monta, reescreve `data-theme` e a meta `theme-color` com o tema que
 estiver valendo — inclusive um fixado contra o sistema.
 
+## Inteligencia artificial
+
+A busca pela lupa passa por duas camadas de IA. A primeira roda sempre, no
+proprio aparelho, sem chamada externa nenhuma; a segunda e o Claude, no servidor
+da Vercel, e so refina o que a primeira ja fez. Assim o radar nao depende de API
+de terceiro para escolher bem: sem o Claude a analise continua, so fica menos
+esperta com termos ambiguos.
+
+**Analise local** (`src/services/ai/productIntelligence.ts`):
+
+- **Relevancia.** Entende "2 TB", "2tb" e `55"` como a mesma coisa, plural e
+  acento. Especificacao divergente (pediu 2TB, o anuncio e 1TB) derruba a nota,
+  e acessorio tambem: "Capa para iPhone 15" e "Dissipador para SSD" casam todas
+  as palavras e eram justamente o que mais poluia a busca. Quem pede a capa
+  ("capa iphone 15") continua vendo capa.
+- **Preco primeiro.** Cada anuncio e comparado com os outros que sao de fato o
+  produto: posicao no ranking de preco e distancia da mediana pesam metade da
+  nota de compra.
+- **Avaliacoes com peso.** A nota e bayesiana: 5 estrelas em 4 avaliacoes vale
+  menos que 4,7 em 5.000. Nota e quantidade vem da Amazon, KaBuM, Buscape e Zoom.
+- **Mesmo produto em outra loja.** Anuncios parecidos sao agrupados, e o cartao
+  avisa quando o mesmo item sai mais barato em outro lugar.
+- **Desconfianca.** Preco abaixo de 35% da mediana dos similares ganha alerta:
+  costuma ser outra coisa ou vendedor duvidoso.
+
+O resultado aparece em **Escolhas da IA**, no topo da busca: menor preco,
+melhor custo-beneficio e mais bem avaliado sem pagar caro, cada um com o motivo.
+No feed normal a nota da IA entra como segunda opiniao junto do desconto, e cada
+cartao mostra os motivos e alertas.
+
+**Claude** (`web/app/api/ai/route.ts`, modelo Claude Haiku 5.5): antes de buscar,
+traduz o termo para o jeito que as lojas anunciam e manda buscar ate tres
+variacoes; depois, revisa os 24 melhores candidatos, rebaixa o que nao e o
+produto e escolhe ate tres opcoes com o porque. O menor preco da analise local
+fica sempre no destaque — preco e a prioridade, e a escolha do Claude entra ao
+lado. Se o Claude nao responder em alguns segundos, a busca segue so com a
+analise local, e o painel diz isso.
+
+### Configurar
+
+A chave **nunca** vai para o aparelho nem para o repositorio. Na Vercel, em
+*Settings › Environment Variables* do projeto:
+
+| Variavel | Para que |
+|---|---|
+| `ANTHROPIC_API_KEY` | Chave da API do Claude. Sem ela a rota responde 503 e vale so a analise local. |
+| `AI_ACCESS_TOKEN` | Opcional. Senha que o app precisa mandar para usar a rota; evita que outra pessoa gaste a sua cota. |
+
+Depois de salvar as variaveis, faca um novo deploy para elas valerem.
+
+- **App web publicado:** nada a fazer, ele chama `/api/ai` na propria origem.
+- **Extensao e aplicativo:** em **Alertas › Inteligencia artificial**, informe o
+  endereco do app publicado (ex.: `https://meu-radar.vercel.app`) e, se definiu,
+  a senha. A rota aceita chamadas de outra origem para isso.
+
+O interruptor na mesma tela desliga o Claude sem desligar a analise local.
+A varredura automatica de segundo plano nao chama o Claude: so a busca pela
+lupa, que e onde voce esta escolhendo o que comprar.
+
+## Quando uma fonte falha
+
+Lojas bloqueiam leitura automatizada, mudam o formato da pagina e limitam a
+quantidade de pedidos. O radar trata cada caso:
+
+- **Falha passageira** (rede, timeout, 5xx, 429 com espera curta) ganha uma
+  segunda tentativa com espera, respeitando o `Retry-After`.
+- **Bloqueio** e reconhecido mesmo quando chega com status 200: captcha da
+  Amazon, "trafego suspeito" do Mercado Livre, desafio do Cloudflare. Antes eles
+  apareciam como "sem resultado". Duas falhas por bloqueio seguidas tiram a fonte
+  do resto da varredura, em vez de insistir em dezenas de consultas que vao
+  falhar do mesmo jeito.
+- **Formato novo de pagina:** Buscape e Zoom procuram a lista de resultados em
+  qualquer ponto do JSON embutido, e Buscape, Zoom, Amazon e Mercado Livre caem
+  para os dados estruturados (JSON-LD) que as lojas publicam para o Google.
+- **Falha parcial** nao derruba o que ja veio: se a pagina 2 da busca do
+  Promobit ou a consulta de cupons falham, as ofertas da pagina 1 ficam.
+- **No navegador sem servidor proprio**, a busca do Promobit (API JSON) nem
+  entra na fila, porque a politica de origem a bloquearia; as secoes do site
+  continuam valendo.
+
+O painel do fim da varredura mostra uma linha por fonte, com quantas consultas
+falharam e o motivo em portugues.
+
 ## Aplicativo web (Vercel)
 
 `web/` e um app Next que serve a mesma interface do aplicativo: nada de
@@ -274,12 +357,13 @@ builds do aplicativo e da extensao parariam de resolver.
 ```
 App.tsx                    interface principal
 src/services/              varredura, classificacao, notificacao, impostos
+src/services/ai/           analise local de produtos e ponte com o Claude
 src/services/providers/    um modulo por fonte (Buscape, Zoom, Amazon, KaBuM,
                            Mercado Livre, Promobit)
 src/storage/               preferencias, historico de precos e cache do feed
 src/platform/extension.ts  ponte com as APIs do Chrome (inerte fora da extensao)
 extension/                 manifesto, service worker e adaptadores da extensao
-web/                       app Next publicado na Vercel: casca, proxy e PWA
+web/                       app Next publicado na Vercel: casca, proxy, IA e PWA
 plugins/                   config plugins do Expo aplicados no prebuild
 scripts/                   builds da extensao e do APK, geracao de icones
 ```

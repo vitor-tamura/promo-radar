@@ -105,7 +105,8 @@ export function ScanStatusPanel({ isScanning, progress, outcome, onDismiss }: Pr
     return null;
   }
 
-  const firstFailure = outcome.providers.find((provider) => provider.status === "failed");
+  const sources = summarizeSources(outcome);
+  const failing = sources.filter((source) => source.failed + source.skipped > 0 && source.ok === 0);
   const tone = outcome.usedFallback ? styles.panelWarn : styles.panelDone;
 
   return (
@@ -132,35 +133,109 @@ export function ScanStatusPanel({ isScanning, progress, outcome, onDismiss }: Pr
             ).toFixed(1)}s`}
       </Text>
 
+      {outcome.ai ? (
+        <Text style={styles.summaryText} numberOfLines={2}>
+          {outcome.ai.engine === "claude"
+            ? "IA: Claude refinou a busca e revisou as escolhas."
+            : outcome.ai.error
+              ? `IA: so analise local (${outcome.ai.error}).`
+              : "IA: analise local por preco, avaliacoes e relevancia."}
+        </Text>
+      ) : null}
+
       <View style={styles.chipRow}>
-        {outcome.providers.map((provider, index) => (
+        {sources.map((source) => (
           <View
-            key={`${provider.provider}-${provider.query}-${index}`}
+            key={source.provider}
             style={[
               styles.chip,
-              provider.status === "ok" && styles.chipOk,
-              provider.status === "failed" && styles.chipFailed
+              source.ok > 0 && styles.chipOk,
+              source.ok === 0 && source.failed + source.skipped > 0 && styles.chipFailed
             ]}
           >
             <Text style={styles.chipText} numberOfLines={1}>
-              {provider.provider}
-              {provider.query ? ` · ${provider.query}` : ""}
-              {provider.status === "ok" ? ` · ${provider.offers}` : ""}
-              {provider.status === "empty" ? " · vazio" : ""}
-              {provider.status === "failed" ? " · falhou" : ""}
+              {source.provider}
+              {source.offers > 0 ? ` · ${source.offers}` : ""}
+              {source.ok === 0 && source.failed + source.skipped === 0 ? " · vazio" : ""}
+              {source.failed + source.skipped > 0
+                ? ` · ${source.failed + source.skipped}/${source.total} falhou`
+                : ""}
             </Text>
           </View>
         ))}
       </View>
 
-      {firstFailure ? (
-        <Text style={styles.errorText} numberOfLines={2}>
-          {firstFailure.provider}: {firstFailure.error}
+      {failing.length > 0 ? (
+        <Text style={styles.errorText} numberOfLines={3}>
+          {failing.map((source) => `${source.provider}: ${explainFailure(source.errorKind, source.error)}`).join(" · ")}
         </Text>
       ) : null}
     </Animated.View>
   );
 }
+
+type SourceSummary = {
+  provider: string;
+  total: number;
+  ok: number;
+  failed: number;
+  skipped: number;
+  offers: number;
+  error?: string;
+  errorKind?: string;
+};
+
+/**
+ * Uma linha por fonte, e nao por consulta: com varias tags e lojas ligadas a
+ * lista por consulta passava de quarenta chips e escondia o que importa — qual
+ * fonte esta fora e por que.
+ */
+const summarizeSources = (outcome: ScanOutcome): SourceSummary[] => {
+  const byProvider = new Map<string, SourceSummary>();
+
+  outcome.providers.forEach((result) => {
+    const summary = byProvider.get(result.provider) ?? {
+      provider: result.provider,
+      total: 0,
+      ok: 0,
+      failed: 0,
+      skipped: 0,
+      offers: 0
+    };
+
+    summary.total += 1;
+    summary.offers += result.offers;
+    if (result.status === "ok") summary.ok += 1;
+    if (result.status === "failed") summary.failed += 1;
+    if (result.status === "skipped") summary.skipped += 1;
+    if (result.error && !summary.error) {
+      summary.error = result.error;
+      summary.errorKind = result.errorKind;
+    }
+
+    byProvider.set(result.provider, summary);
+  });
+
+  return [...byProvider.values()];
+};
+
+/** Traduz o tipo da falha em algo que diga o que fazer. */
+const explainFailure = (kind: string | undefined, error: string | undefined) => {
+  switch (kind) {
+    case "blocked":
+      return "a loja bloqueou a leitura automatica (captcha ou acesso recusado)";
+    case "rate-limit":
+      return "limite de pedidos; tente de novo em alguns minutos";
+    case "timeout":
+      return "demorou demais para responder";
+    case "server":
+      return "instavel no momento";
+    case "parse":
+      return "mudou o formato da pagina";
+    default:
+      return error ?? "sem resposta";
+  }
+};
 
 const useStyles = createThemedStyles((palette) => ({
   panel: {

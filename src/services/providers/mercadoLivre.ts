@@ -1,5 +1,6 @@
 import { MarketOffer } from "../../types";
-import { fetchPageHtml } from "../httpClient";
+import { assertNotBotWall, fetchPageHtml } from "../httpClient";
+import { readStructuredOffers } from "./structuredData";
 import { decodeEntities, parseBrlNumber, sanitizeListPrice, SearchProvider, SearchTaskSpec } from "./types";
 
 /**
@@ -168,12 +169,24 @@ export const mercadoLivreProvider: SearchProvider = {
   // mesmas secoes e o filtro por produto acontece depois, sobre os titulos.
   buildFocusTasks: (term) => pickCategories([term]),
   search: async (query) => {
-    const html = await fetchPageHtml(buildUrl(query));
+    const url = buildUrl(query);
+    const html = assertNotBotWall(await fetchPageHtml(url), PROVIDER_NAME);
 
-    return html
+    const offers = html
       .split(CARD_SPLIT)
       .slice(1)
       .map(toOffer)
       .filter((offer): offer is MarketOffer => Boolean(offer));
+
+    if (offers.length > 0) {
+      return offers;
+    }
+
+    return readStructuredOffers(html, {
+      store: STORE_NAME,
+      provider: PROVIDER_NAME,
+      keyPrefix: "mercadolivre",
+      baseUrl: url
+    }).map((offer) => ({ ...offer, curated: true }));
   }
 };

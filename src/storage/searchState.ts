@@ -1,6 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { PriceRange } from "../ui/PriceFilter";
-import { Deal } from "../types";
+import { AiReport, Deal, DealPick } from "../types";
 
 const SEARCH_KEY = "@promo-radar/search";
 
@@ -17,6 +17,9 @@ export type SavedSearch = {
   /** Produto da ultima varredura dirigida, quando houve uma. */
   focusTerm?: string;
   focusDeals: Deal[];
+  /** Destaques da IA para a busca dirigida. */
+  focusPicks?: DealPick[];
+  focusAi?: AiReport;
   /** Intervalo de preco em vigor no feed. */
   priceRange: PriceRange;
   savedAt: number;
@@ -74,6 +77,8 @@ export const loadSearch = async (): Promise<SavedSearch | undefined> => {
       // dirigido cai junto e a tela volta ao feed normal com o texto no campo.
       focusTerm: stale ? undefined : cached.focusTerm,
       focusDeals: stale || !Array.isArray(cached.focusDeals) ? [] : cached.focusDeals,
+      focusPicks: stale || !Array.isArray(cached.focusPicks) ? [] : cached.focusPicks,
+      focusAi: stale ? undefined : cached.focusAi,
       // O intervalo nao envelhece: ele descreve o que voce quer ver, nao um preco.
       priceRange: cached.priceRange ?? {}
     };

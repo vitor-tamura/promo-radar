@@ -2,7 +2,7 @@ import { Platform } from "react-native";
 import { isExtension } from "../platform/extension";
 
 const BROWSER_USER_AGENT =
-  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36";
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
 /**
  * Leitor com CORS liberado. No navegador o fetch direto nas lojas e bloqueado
@@ -15,12 +15,124 @@ const PROXY_TIMEOUT_MS = 45000;
 /** A funcao do servidor busca direto, sem a demora do leitor pelo caminho. */
 const SERVER_PROXY_TIMEOUT_MS = 30000;
 
+/**
+ * Por que a fonte falhou. A varredura decide o que fazer com cada tipo: falha
+ * passageira (rede, 5xx) merece outra tentativa; bloqueio e limite de taxa nao
+ * melhoram insistindo, e a fonte e deixada de lado pelo resto da varredura.
+ */
+export type HttpErrorKind = "blocked" | "rate-limit" | "timeout" | "network" | "server" | "http" | "parse";
+
 export class HttpError extends Error {
-  constructor(message: string) {
+  readonly kind: HttpErrorKind;
+  readonly status?: number;
+  /** Espera pedida pela fonte (Retry-After), em ms. */
+  readonly retryAfterMs?: number;
+
+  constructor(message: string, kind: HttpErrorKind = "http", status?: number, retryAfterMs?: number) {
     super(message);
     this.name = "HttpError";
+    this.kind = kind;
+    this.status = status;
+    this.retryAfterMs = retryAfterMs;
   }
 }
+
+/** Falhas que costumam passar sozinhas em segundos. */
+const isTransient = (error: unknown) =>
+  error instanceof HttpError &&
+  (error.kind === "timeout" || error.kind === "network" || error.kind === "server" || error.kind === "rate-limit");
+
+/** Uma nova tentativa, com espera crescente: cobre o soluco sem dobrar a varredura. */
+const MAX_RETRIES = 1;
+const RETRY_BASE_MS = 900;
+/** Retry-After maior que isso nao cabe numa varredura interativa. */
+const MAX_RETRY_WAIT_MS = 5000;
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const withRetry = async <T>(run: () => Promise<T>): Promise<T> => {
+  let attempt = 0;
+
+  for (;;) {
+    try {
+      return await run();
+    } catch (error) {
+      if (attempt >= MAX_RETRIES || !isTransient(error)) {
+        throw error;
+      }
+
+      const requested = error instanceof HttpError ? error.retryAfterMs : undefined;
+      if (requested && requested > MAX_RETRY_WAIT_MS) {
+        throw error;
+      }
+
+      attempt += 1;
+      const jitter = Math.random() * 300;
+      await sleep(requested ?? RETRY_BASE_MS * attempt + jitter);
+    }
+  }
+};
+
+const parseRetryAfter = (value: string | null) => {
+  if (!value) {
+    return undefined;
+  }
+
+  const seconds = Number(value);
+  if (Number.isFinite(seconds)) {
+    return seconds * 1000;
+  }
+
+  const date = Date.parse(value);
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
+};
+
+const errorForStatus = (status: number, retryAfter: string | null) => {
+  if (status === 429) {
+    return new HttpError("Limite de pedidos da fonte (HTTP 429)", "rate-limit", status, parseRetryAfter(retryAfter));
+  }
+
+  if (status === 403 || status === 401) {
+    return new HttpError(`Acesso recusado pela fonte (HTTP ${status})`, "blocked", status);
+  }
+
+  if (status >= 500) {
+    // 503 e a resposta classica da Amazon a robo; ainda assim vale uma tentativa.
+    return new HttpError(`Fonte instavel (HTTP ${status})`, "server", status, parseRetryAfter(retryAfter));
+  }
+
+  return new HttpError(`HTTP ${status}`, "http", status);
+};
+
+/**
+ * Paginas de bloqueio chegam com status 200: captcha da Amazon, "trafego
+ * suspeito" do Mercado Livre, desafio do Cloudflare. Sem reconhece-las a fonte
+ * aparece como "sem resultado", e ninguem desconfia que ela esta bloqueada.
+ */
+const BOT_WALL_PATTERNS = [
+  /api-services-support@amazon\.com|\/errors\/validateCaptcha|Digite os caracteres que voc[eê] v[eê]/i,
+  /account-verification|suspicious-traffic|tr[aá]fego suspeito/i,
+  /cf-browser-verification|Just a moment\.\.\.|Attention Required! \| Cloudflare/i,
+  /<title>\s*(Access Denied|Acesso negado|Robot Check)\s*<\/title>/i,
+  /px-captcha|perimeterx|datadome/i
+];
+
+/** True quando o corpo e uma parede anti-robo, e nao a pagina pedida. */
+const MAX_BOT_WALL_SIZE = 150000;
+
+export const looksLikeBotWall = (body: string) =>
+  // Paginas de bloqueio sao curtas; resultado de busca de verdade tem centenas de
+  // KB e pode citar o nome do servico anti-robo num script qualquer sem estar
+  // bloqueado. O teto evita confundir as duas coisas.
+  body.length < MAX_BOT_WALL_SIZE && BOT_WALL_PATTERNS.some((pattern) => pattern.test(body));
+
+export const assertNotBotWall = (body: string, source: string) => {
+  if (looksLikeBotWall(body)) {
+    throw new HttpError(`${source} pediu verificacao anti-robo (captcha)`, "blocked");
+  }
+
+  return body;
+};
 
 /**
  * A extensao roda no navegador mas nao sofre a restricao dele: o fetch sai com
@@ -53,44 +165,56 @@ const fetchWithTimeout = async (url: string, timeoutMs: number, headers: Record<
     const response = await fetch(url, { headers, signal: controller.signal });
 
     if (!response.ok) {
-      throw new HttpError(`HTTP ${response.status}`);
+      throw errorForStatus(response.status, response.headers.get("retry-after"));
     }
 
     return await response.text();
   } catch (error) {
     if (error instanceof Error && error.name === "AbortError") {
-      throw new HttpError(`Tempo esgotado apos ${Math.round(timeoutMs / 1000)}s`);
+      throw new HttpError(`Tempo esgotado apos ${Math.round(timeoutMs / 1000)}s`, "timeout");
     }
 
-    throw error instanceof HttpError ? error : new HttpError(describeError(error));
+    throw error instanceof HttpError ? error : new HttpError(describeError(error), "network");
   } finally {
     clearTimeout(timeoutId);
   }
 };
 
 const fetchDirect = (url: string, accept: string) =>
-  fetchWithTimeout(url, DIRECT_TIMEOUT_MS, {
-    "User-Agent": BROWSER_USER_AGENT,
-    "Accept-Language": "pt-BR,pt;q=0.9",
-    Accept: accept
-  });
+  withRetry(() =>
+    fetchWithTimeout(url, DIRECT_TIMEOUT_MS, {
+      "User-Agent": BROWSER_USER_AGENT,
+      "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.6",
+      Accept: accept
+    })
+  );
 
 const fetchThroughProxy = (url: string) =>
-  fetchWithTimeout(`${READER_PROXY}${url}`, PROXY_TIMEOUT_MS, {
-    // Sem esse header o leitor devolve markdown e perdemos o JSON embutido da pagina.
-    "x-return-format": "html"
-  });
+  withRetry(() =>
+    fetchWithTimeout(`${READER_PROXY}${url}`, PROXY_TIMEOUT_MS, {
+      // Sem esse header o leitor devolve markdown e perdemos o JSON embutido da pagina.
+      "x-return-format": "html"
+    })
+  );
 
 /**
  * A funcao do servidor busca com os mesmos cabecalhos do acesso direto; o Accept
  * viaja como cabecalho proprio para nao se confundir com o da nossa requisicao.
  */
 const fetchThroughServer = (url: string, accept: string) =>
-  fetchWithTimeout(
-    `${serverProxyPath}?url=${encodeURIComponent(url)}`,
-    SERVER_PROXY_TIMEOUT_MS,
-    { "x-promo-accept": accept }
+  withRetry(() =>
+    fetchWithTimeout(`${serverProxyPath}?url=${encodeURIComponent(url)}`, SERVER_PROXY_TIMEOUT_MS, {
+      "x-promo-accept": accept
+    })
   );
+
+/**
+ * JSON so chega inteiro pelo acesso direto ou pelo proxy da propria origem. No
+ * navegador sem servidor o fetch direto esbarra na politica de origem: a fonte
+ * que depende de JSON precisa saber disso antes de enfileirar a consulta, em vez
+ * de falhar uma vez por termo.
+ */
+export const canFetchJson = () => Boolean(serverProxyPath) || !isWeb;
 
 type FetchOptions = {
   /**
@@ -111,7 +235,7 @@ export const fetchPageHtml = async (url: string, options: FetchOptions = {}): Pr
 
   if (isWeb) {
     if (!allowProxy) {
-      throw new HttpError("Indisponivel no navegador");
+      throw new HttpError("Indisponivel no navegador", "blocked");
     }
 
     return fetchThroughProxy(url);
@@ -134,6 +258,10 @@ export const fetchPageHtml = async (url: string, options: FetchOptions = {}): Pr
  * serve aqui.
  */
 export const fetchJson = async <T>(url: string): Promise<T> => {
+  if (!canFetchJson()) {
+    throw new HttpError("Indisponivel no navegador sem servidor proprio", "blocked");
+  }
+
   const body = serverProxyPath
     ? await fetchThroughServer(url, "application/json")
     : await fetchDirect(url, "application/json");
@@ -141,7 +269,10 @@ export const fetchJson = async <T>(url: string): Promise<T> => {
   try {
     return JSON.parse(body) as T;
   } catch {
-    throw new HttpError("Resposta JSON invalida");
+    // Pagina de bloqueio no lugar do JSON e o caso mais comum aqui.
+    throw looksLikeBotWall(body)
+      ? new HttpError("Fonte pediu verificacao anti-robo (captcha)", "blocked")
+      : new HttpError("Resposta JSON invalida", "parse");
   }
 };
 

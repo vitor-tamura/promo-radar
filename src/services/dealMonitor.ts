@@ -7,8 +7,10 @@ import { getUsdRate } from "./exchangeRate";
 import { estimateImportTax, isImportedOffer } from "./importTax";
 import {
   AlertSettings,
+  AiReport,
   BaselineKind,
   Deal,
+  DealPick,
   DealKind,
   MarketOffer,
   ScanOutcome,
@@ -16,6 +18,8 @@ import {
   StorePreference
 } from "../types";
 import { searchMarket } from "./marketSearch";
+import { curateDeals, isAiAvailable, MAX_CANDIDATES, refineQuery, RefinedQuery, toCandidate } from "./ai/aiClient";
+import { analyzeDeals, MIN_FOCUS_RELEVANCE, parseQuery, scoreRelevance } from "./ai/productIntelligence";
 import { getBaselines, recordOffers, PriceBaseline } from "./priceHistory";
 
 /** Amostras necessarias para confiar no historico como referencia de preco. */
@@ -42,15 +46,27 @@ const formatBrl = (value: number) =>
  * digita "ssd nvme 2tb" quer os tres juntos, e a frase inteira quase nunca
  * aparece literalmente no titulo do anuncio.
  */
-const matchesFocus = (offer: MarketOffer, term: string) => {
+const matchesFocus = (offer: MarketOffer, term: string, refined?: RefinedQuery) => {
   const words = normalize(term).split(/\s+/).filter(Boolean);
 
   if (words.length === 0) {
     return true;
   }
 
+  // Casamento literal de todas as palavras continua valendo, como antes.
   const searchable = normalize(`${offer.title} ${offer.store} ${offer.category ?? ""}`);
-  return words.every((word) => searchable.includes(word));
+  if (words.every((word) => searchable.includes(word))) {
+    return true;
+  }
+
+  // A IA local entende "2 TB" como "2tb", plural e acento: o anuncio escrito de
+  // outro jeito entra se for claramente o mesmo produto.
+  if (scoreRelevance(offer.title, parseQuery(term)) >= MIN_FOCUS_RELEVANCE) {
+    return true;
+  }
+
+  // Variacao sugerida pela IA generativa (nome do modelo, sinonimo da loja).
+  return (refined?.queries ?? []).some((query) => scoreRelevance(offer.title, parseQuery(query)) >= 0.85);
 };
 
 const matchesKeyword = (offer: MarketOffer, keywords: string[]) => {
@@ -295,6 +311,10 @@ const toDeal = (
   publishedAt: offer.publishedAt,
   priceSince: baseline?.currentPriceSince ? new Date(baseline.currentPriceSince).toISOString() : undefined,
   appOnly: offer.appOnly,
+  rating: offer.rating,
+  reviewCount: offer.reviewCount,
+  communityVotes: offer.communityVotes,
+  freeShipping: offer.freeShipping,
   ...describeImport(offer, taxContext)
 });
 
@@ -333,9 +353,36 @@ export const scanDeals = async (
 ): Promise<ScanOutcome> => {
   const startedAt = Date.now();
   const focus = focusTerm?.trim();
+  const ai: AiReport = { engine: "local" };
+
+  /**
+   * Antes de buscar, a IA generativa traduz o pedido para o jeito que as lojas
+   * escrevem e aponta o que denuncia anuncio errado. Se ela nao responder, a
+   * busca segue com o termo digitado: nada aqui e pre-requisito.
+   */
+  let refined: RefinedQuery | undefined;
+  if (focus && isAiAvailable(settings)) {
+    onProgress?.({ current: 0, total: 1, label: "IA: refinando a busca" });
+    try {
+      refined = await refineQuery(settings, focus);
+      ai.engine = "claude";
+      ai.refinedQueries = refined.queries;
+    } catch (error) {
+      ai.error = error instanceof Error ? error.message : "IA indisponivel";
+    }
+  }
+
+  // Palavras de exclusao da IA so valem se voce nao as pediu de proposito.
+  const focusWords = new Set(normalize(focus ?? "").split(/\s+/));
+  const blockedTerms = [
+    ...settings.blockedTerms,
+    ...(refined?.exclude ?? []).filter((term) => !focusWords.has(normalize(term)))
+  ];
+
   const { offers, providers } = await searchMarket({
     keywords: settings.keywords,
     focusTerm: focus,
+    extraFocusTerms: refined?.queries,
     // So as lojas ligadas: pedir a pagina de uma loja que o filtro vai descartar
     // logo depois seria uma requisicao jogada fora.
     stores: enabledStoreTargets(stores),
@@ -353,9 +400,9 @@ export const scanDeals = async (
 
   const relevantOffers = effectiveOffers.filter(
     (offer) =>
-      !hasBlockedTerm(offer, settings.blockedTerms) &&
+      !hasBlockedTerm(offer, blockedTerms) &&
       (focus
-        ? matchesFocus(offer, focus)
+        ? matchesFocus(offer, focus, refined)
         : // Oferta de curadoria ja e uma promocao garimpada: nao passa pelo filtro
           // de palavras-chave, que existe para direcionar a busca por produto.
           offer.curated || matchesKeyword(offer, settings.keywords)) &&
@@ -371,7 +418,7 @@ export const scanDeals = async (
   };
   const now = Date.now();
 
-  const deals = relevantOffers
+  const classified = relevantOffers
     .map((offer, index) =>
       toDeal(
         offer,
@@ -383,9 +430,39 @@ export const scanDeals = async (
         taxContext
       )
     )
-    .filter((deal) => shouldAlertDeal(deal, settings, Boolean(focus)))
-    .sort((a, b) => b.score - a.score)
-    .slice(0, MAX_FEED_SIZE);
+    .filter((deal) => shouldAlertDeal(deal, settings, Boolean(focus)));
+
+  // Analise local: relevancia, preco relativo, reputacao, mesmo produto em outra loja.
+  const analysis = analyzeDeals({ deals: classified, focusTerm: focus, keywords: settings.keywords });
+  let picks = analysis.picks;
+
+  let deals = analysis.deals
+    .map((deal) =>
+      focus
+        ? // Na busca dirigida a ordem e a da IA: preco primeiro, com reputacao e relevancia.
+          { ...deal, score: deal.insight?.aiScore ?? deal.score }
+        : // No feed o tamanho do desconto continua importando; a IA entra como segunda opiniao.
+          { ...deal, score: Math.round(0.65 * deal.score + 0.35 * (deal.insight?.aiScore ?? deal.score)) }
+    )
+    .sort((a, b) => b.score - a.score);
+
+  if (focus && deals.length > 0 && isAiAvailable(settings)) {
+    onProgress?.({ current: 1, total: 1, label: "IA: comparando as melhores opcoes" });
+    const reviewed = await reviewWithClaude(settings, focus, deals, picks).catch((error: unknown) => {
+      ai.error = error instanceof Error ? error.message : "IA indisponivel";
+      return undefined;
+    });
+
+    if (reviewed) {
+      deals = reviewed.deals;
+      picks = reviewed.picks;
+      ai.engine = "claude";
+      ai.summary = reviewed.summary;
+      ai.error = undefined;
+    }
+  }
+
+  deals = deals.slice(0, MAX_FEED_SIZE);
 
   return {
     deals,
@@ -394,6 +471,75 @@ export const scanDeals = async (
     durationMs: Date.now() - startedAt,
     providers,
     usedFallback,
-    focusTerm: focus
+    focusTerm: focus,
+    picks: focus ? picks : undefined,
+    ai: focus ? ai : undefined
   };
+};
+
+/**
+ * Revisao da IA generativa sobre o topo da analise local.
+ *
+ * Ela ve os melhores candidatos com preco, nota, avaliacoes e os motivos da
+ * analise local, e devolve: o que nao e o produto pedido, ate tres escolhas com
+ * o porque, e um parecer curto. O menor preco local continua no destaque, porque
+ * preco e a prioridade; a escolha da IA entra ao lado, nao no lugar.
+ */
+const reviewWithClaude = async (
+  settings: AlertSettings,
+  term: string,
+  deals: Deal[],
+  localPicks: DealPick[]
+) => {
+  const candidates = deals.filter((deal) => deal.price > 0).slice(0, MAX_CANDIDATES);
+  if (candidates.length === 0) {
+    return undefined;
+  }
+
+  const result = await curateDeals(settings, term, candidates.map(toCandidate));
+  const rejected = new Set(result.reject);
+  const reviewedKeys = new Set(candidates.map((deal) => deal.productKey));
+
+  const reviewedDeals = deals
+    .map((deal): Deal => {
+      if (!deal.insight || !reviewedKeys.has(deal.productKey)) {
+        return deal;
+      }
+
+      if (rejected.has(deal.productKey)) {
+        // Rebaixa em vez de esconder: a IA pode errar, e a oferta continua a um rolar de distancia.
+        const aiScore = Math.max(1, Math.round(deal.insight.aiScore * 0.4));
+        return {
+          ...deal,
+          score: aiScore,
+          insight: {
+            ...deal.insight,
+            aiScore,
+            source: "claude",
+            warning: deal.insight.warning ?? "A IA avaliou que este anuncio nao e o produto pedido."
+          }
+        };
+      }
+
+      return { ...deal, insight: { ...deal.insight, source: "claude" } };
+    })
+    .sort((a, b) => b.score - a.score);
+
+  const claudePicks: DealPick[] = result.picks.map((pick) => ({
+    productKey: pick.id,
+    kind: "ai-choice",
+    reason: pick.reason,
+    source: "claude"
+  }));
+
+  // Menor preco local primeiro (prioridade do radar), depois as escolhas da IA, sem repetir.
+  const bestPrice = localPicks.find((pick) => pick.kind === "best-price" && !rejected.has(pick.productKey));
+  const merged: DealPick[] = [];
+  [bestPrice, ...claudePicks, ...localPicks].forEach((pick) => {
+    if (pick && !rejected.has(pick.productKey) && !merged.some((item) => item.productKey === pick.productKey)) {
+      merged.push(pick);
+    }
+  });
+
+  return { deals: reviewedDeals, picks: merged.slice(0, 3), summary: result.summary };
 };

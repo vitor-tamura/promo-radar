@@ -1,5 +1,5 @@
 import { MarketOffer, ProviderResult, ScanProgress } from "../types";
-import { describeError, isWeb, hasServerProxy } from "./httpClient";
+import { describeError, isWeb, hasServerProxy, HttpError } from "./httpClient";
 import { amazonProvider } from "./providers/amazonStore";
 import { kabumProvider } from "./providers/kabumStore";
 import { mercadoLivreProvider } from "./providers/mercadoLivre";
@@ -30,6 +30,12 @@ const CONCURRENCY = 6;
 const CONCURRENCY_PER_PROVIDER = 2;
 /** Pausa antes de reavaliar a fila quando so restam tarefas de uma fonte ocupada. */
 const QUEUE_RETRY_MS = 250;
+/**
+ * Bloqueios seguidos que tiram a fonte do resto da varredura. Captcha, 403 e
+ * 429 nao passam insistindo: cada consulta a mais so demora e ainda prolonga o
+ * bloqueio. Duas em sequencia ja dizem que nao e acaso.
+ */
+const BLOCKS_TO_TRIP = 2;
 
 export type MarketSearchResult = {
   offers: MarketOffer[];
@@ -44,6 +50,11 @@ export type MarketSearchRequest = {
    * as fontes procurarem so por ele.
    */
   focusTerm?: string;
+  /**
+   * Variacoes do termo sugeridas pela IA (nome de modelo, sinonimo que a loja
+   * usa). Cada uma vira consulta nas fontes, como o termo original.
+   */
+  extraFocusTerms?: string[];
   /**
    * Lojas que voce ligou em Lojas. A fonte que varre por loja pede a pagina de
    * cada uma: e o unico caminho para as que nao aparecem sozinhas.
@@ -113,8 +124,11 @@ const interleave = (groups: SearchTask[][]): SearchTask[] => {
  */
 const canScanStores = () => !isWeb || hasServerProxy();
 
-const buildTasks = ({ keywords, focusTerm, stores = [] }: MarketSearchRequest): SearchTask[] => {
+const buildTasks = ({ keywords, focusTerm, extraFocusTerms = [], stores = [] }: MarketSearchRequest): SearchTask[] => {
   const term = focusTerm?.trim();
+  const focusTerms = term
+    ? [...new Set([term, ...extraFocusTerms.map((extra) => extra.trim()).filter(Boolean)].map((value) => value.toLowerCase()))]
+    : [];
   const storeTargets = canScanStores() ? stores : [];
 
   const storeSpecs = (provider: SearchProvider): SearchTaskSpec[] =>
@@ -127,11 +141,17 @@ const buildTasks = ({ keywords, focusTerm, stores = [] }: MarketSearchRequest): 
    * e as demais lojas ficariam de fora mesmo tendo o produto em promocao.
    */
   const specsFor = (provider: SearchProvider): SearchTaskSpec[] => {
+    const focusTasks = provider.buildFocusTasks ?? ((value: string) => provider.buildTasks([value]));
     const base = term
-      ? (provider.buildFocusTasks ?? ((value: string) => provider.buildTasks([value])))(term)
+      ? focusTerms.flatMap((value) => focusTasks(value))
       : provider.buildTasks(cleanTerms(keywords));
 
-    return [...base, ...storeSpecs(provider)];
+    // Fontes por categoria devolvem a mesma secao para termos parecidos: uma basta.
+    const unique = base.filter(
+      (spec, index) => base.findIndex((other) => other.query === spec.query) === index
+    );
+
+    return [...unique, ...storeSpecs(provider)];
   };
 
   return interleave(
@@ -171,6 +191,9 @@ export const searchMarket = async (request: MarketSearchRequest): Promise<Market
 
   onProgress?.({ current: 0, total: tasks.length, label: "Preparando varredura" });
 
+  const consecutiveBlocks = new Map<string, number>();
+  const tripped = new Map<string, string>();
+
   /** Primeira tarefa cuja fonte ainda tem vaga; a ordem intercalada faz o resto. */
   const takeNext = () => {
     const index = pending.findIndex(
@@ -193,6 +216,22 @@ export const searchMarket = async (request: MarketSearchRequest): Promise<Market
       return runNext();
     }
 
+    const trippedReason = tripped.get(task.provider.key);
+    if (trippedReason) {
+      providers.push({
+        provider: task.provider.name,
+        query: task.query,
+        status: "skipped",
+        offers: 0,
+        durationMs: 0,
+        error: trippedReason,
+        errorKind: "blocked"
+      });
+      completed += 1;
+      onProgress?.({ current: completed, total: tasks.length, label: task.label });
+      return runNext();
+    }
+
     inFlight.set(task.provider.key, (inFlight.get(task.provider.key) ?? 0) + 1);
 
     const startedAt = Date.now();
@@ -200,6 +239,7 @@ export const searchMarket = async (request: MarketSearchRequest): Promise<Market
 
     try {
       const offers = await task.provider.search(task.query);
+      consecutiveBlocks.set(task.provider.key, 0);
       collected.push(...offers);
       providers.push({
         provider: task.provider.name,
@@ -209,13 +249,25 @@ export const searchMarket = async (request: MarketSearchRequest): Promise<Market
         durationMs: Date.now() - startedAt
       });
     } catch (error) {
+      const kind = error instanceof HttpError ? error.kind : "network";
+      const message = describeError(error);
+
+      if (kind === "blocked" || kind === "rate-limit") {
+        const count = (consecutiveBlocks.get(task.provider.key) ?? 0) + 1;
+        consecutiveBlocks.set(task.provider.key, count);
+        if (count >= BLOCKS_TO_TRIP) {
+          tripped.set(task.provider.key, `Pulado: ${message}`);
+        }
+      }
+
       providers.push({
         provider: task.provider.name,
         query: task.query,
         status: "failed",
         offers: 0,
         durationMs: Date.now() - startedAt,
-        error: describeError(error)
+        error: message,
+        errorKind: kind
       });
     } finally {
       inFlight.set(task.provider.key, (inFlight.get(task.provider.key) ?? 1) - 1);

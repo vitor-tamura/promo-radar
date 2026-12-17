@@ -55,6 +55,58 @@ export type Deal = {
    * navegador, o valor anunciado pode nao aparecer.
    */
   appOnly?: boolean;
+  /** Nota media dos compradores (0-5), quando a fonte informa. */
+  rating?: number;
+  /** Quantas avaliacoes sustentam a nota. */
+  reviewCount?: number;
+  /** Votos da comunidade que validou a oferta. */
+  communityVotes?: number;
+  freeShipping?: boolean;
+  /** Analise da IA: relevancia, preco relativo, reputacao e motivos. */
+  insight?: DealInsight;
+};
+
+/** O que a IA concluiu sobre uma oferta, comparada com as demais do mesmo lote. */
+export type DealInsight = {
+  /** Nota 1-99: preco primeiro, depois reputacao, relevancia e confianca na loja. */
+  aiScore: number;
+  /** 0-1: quanto o anuncio e de fato o produto pedido. */
+  relevance: number;
+  /** Posicao do preco entre os anuncios comparaveis (1 = mais barato). */
+  priceRank?: number;
+  /** Quantos anuncios comparaveis entraram na conta do preco. */
+  comparables?: number;
+  /** Nota bayesiana (1-5): poucas avaliacoes puxam para a media. */
+  reviewScore?: number;
+  /** Quantas lojas vendem o mesmo produto neste lote. */
+  sameProductCount: number;
+  /** O mesmo produto sai mais barato em outra loja. */
+  cheaperElsewhere?: { store: string; price: number };
+  reasons: string[];
+  warning?: string;
+  /** "claude" quando a IA generativa revisou a analise local. */
+  source: "local" | "claude";
+};
+
+export type DealPickKind = "best-price" | "best-value" | "best-rated" | "ai-choice";
+
+/** Destaque da busca dirigida, com o motivo da escolha. */
+export type DealPick = {
+  productKey: string;
+  kind: DealPickKind;
+  reason: string;
+  source: "local" | "claude";
+};
+
+/** Resumo do que a IA fez na varredura. */
+export type AiReport = {
+  engine: "local" | "claude";
+  /** Parecer curto da IA generativa sobre o resultado. */
+  summary?: string;
+  /** Termos extras que a IA mandou buscar alem do digitado. */
+  refinedQueries?: string[];
+  /** Por que a IA generativa nao participou, quando era esperada. */
+  error?: string;
 };
 
 export type ImportTaxEstimate = {
@@ -130,9 +182,23 @@ export type AlertSettings = {
   icmsPercent: number;
   /** Tema da interface: "system" acompanha o aparelho. */
   theme: ThemePreference;
+  /**
+   * Usa a IA generativa (Claude) para refinar a busca dirigida e revisar as
+   * escolhas. A analise local roda sempre; isto so liga a camada extra.
+   */
+  aiEnabled: boolean;
+  /**
+   * Endereco do app publicado (ex.: https://meu-radar.vercel.app). E por ele que
+   * o aplicativo e a extensao chegam a IA: a chave fica no servidor, nunca aqui.
+   * No proprio app web e desnecessario.
+   */
+  aiServerUrl: string;
+  /** Senha opcional da rota de IA, se o servidor exigir uma (AI_ACCESS_TOKEN). */
+  aiAccessToken: string;
 };
 
-export type ProviderStatus = "ok" | "empty" | "failed";
+/** skipped: a fonte ja tinha sido bloqueada nesta varredura e a consulta nem saiu. */
+export type ProviderStatus = "ok" | "empty" | "failed" | "skipped";
 
 export type ProviderResult = {
   provider: string;
@@ -141,6 +207,8 @@ export type ProviderResult = {
   offers: number;
   durationMs: number;
   error?: string;
+  /** Tipo da falha, para o painel explicar em vez de so dizer "falhou". */
+  errorKind?: string;
 };
 
 export type ScanProgress = {
@@ -161,4 +229,7 @@ export type ScanOutcome = {
   usedFallback: boolean;
   /** Produto pesquisado, quando a varredura foi dirigida pela lupa. */
   focusTerm?: string;
+  /** Destaques escolhidos pela IA na busca dirigida. */
+  picks?: DealPick[];
+  ai?: AiReport;
 };

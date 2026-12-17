@@ -75,18 +75,23 @@ export async function GET(request: NextRequest) {
       },
       signal: controller.signal,
       redirect: "follow",
-      // A resposta e sempre a mesma para todo mundo; o cache da borda evita
-      // repetir a mesma pagina a cada varredura de cada visitante.
-      next: { revalidate: 60 }
+      // Sem o cache de dados do Next: ele guardava tambem a resposta de erro, e
+      // um 429 ou captcha virava falha repetida por um minuto inteiro.
+      cache: "no-store"
     });
 
     const body = await upstream.text();
+    const retryAfter = upstream.headers.get("retry-after");
 
     return new Response(body, {
       status: upstream.status,
       headers: {
         "content-type": upstream.headers.get("content-type") ?? "text/plain; charset=utf-8",
-        "cache-control": "public, max-age=0, s-maxage=60"
+        // So a resposta boa vai para o cache da borda, que evita repetir a mesma
+        // pagina a cada varredura de cada visitante.
+        "cache-control": upstream.ok ? "public, max-age=0, s-maxage=60" : "no-store",
+        // O cliente usa o Retry-After para decidir se espera ou desiste.
+        ...(retryAfter ? { "retry-after": retryAfter } : {})
       }
     });
   } catch (error) {

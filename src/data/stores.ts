@@ -99,5 +99,8 @@ export const defaultSettings: AlertSettings = {
   // Menor aliquota estadual; ajustavel na tela de alertas.
   icmsPercent: 17,
   // Acompanha o aparelho ate alguem dizer o contrario.
-  theme: "system"
+  theme: "system",
+  aiEnabled: true,
+  aiServerUrl: "",
+  aiAccessToken: ""
 };

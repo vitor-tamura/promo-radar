@@ -160,7 +160,13 @@ export const searchPromobit = async (term: string): Promise<MarketOffer[]> => {
 
   const lastPage = Math.min(first.total ?? 1, MAX_PAGES);
   for (let page = 2; page <= lastPage; page += 1) {
-    pages.push(await offersPage(term, page));
+    try {
+      pages.push(await offersPage(term, page));
+    } catch {
+      // Pagina seguinte falhou (429, quase sempre): fica o que ja veio, em vez
+      // de jogar fora a primeira pagina junto.
+      break;
+    }
   }
 
   const offers = pages
@@ -168,9 +174,10 @@ export const searchPromobit = async (term: string): Promise<MarketOffer[]> => {
     .filter((offer) => isApproved(offer.offer_status_name))
     .map(toOffer);
 
+  // Cupom e complemento: se a consulta deles falhar, as ofertas continuam valendo.
   const couponPayload = await fetchJson<CouponsResponse>(
     `${SEARCH_API}/coupons?q=${encodeURIComponent(term)}`
-  );
+  ).catch((): CouponsResponse => ({}));
 
   const coupons = (couponPayload.coupons ?? [])
     .filter((coupon) => isApproved(coupon.coupon_status_name))

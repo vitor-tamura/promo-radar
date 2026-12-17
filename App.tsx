@@ -32,8 +32,10 @@ import { loadSettings, loadStores, saveSettings, saveStores } from "./src/storag
 import { loadFeed, saveFeed, subscribeToFeed } from "./src/storage/feedCache";
 import { clearSavedSearch, loadSearch, saveSearch } from "./src/storage/searchState";
 import {
+  AiReport,
   AlertSettings,
   Deal,
+  DealPick,
   DealKind,
   ScanIntervalMinutes,
   ScanOutcome,
@@ -46,6 +48,8 @@ import { AliexpressScreen } from "./src/ui/AliexpressScreen";
 import { AppMenu } from "./src/ui/AppMenu";
 import { ALL_CATEGORIES, CategoryFilter } from "./src/ui/CategoryFilter";
 import { SortButton, SortMode, sortDeals } from "./src/ui/SortButton";
+import { AiPicksPanel } from "./src/ui/AiPicksPanel";
+import { hasSameOriginAi } from "./src/services/ai/aiClient";
 import {
   EMPTY_PRICE_RANGE,
   filterByPrice,
@@ -94,6 +98,8 @@ export default function App() {
    */
   const [focusTerm, setFocusTerm] = useState<string>();
   const [focusDeals, setFocusDeals] = useState<Deal[]>([]);
+  const [focusPicks, setFocusPicks] = useState<DealPick[]>([]);
+  const [focusAi, setFocusAi] = useState<AiReport>();
   const [priceRange, setPriceRange] = useState<PriceRange>(EMPTY_PRICE_RANGE);
   const [priceOpen, setPriceOpen] = useState(false);
   const [stores, setStores] = useState<StorePreference[]>(defaultStorePreferences);
@@ -105,6 +111,8 @@ export default function App() {
   const [trackedProducts, setTrackedProducts] = useState(0);
   const [keywordDraft, setKeywordDraft] = useState(defaultSettings.keywords.join(", "));
   const [blockedDraft, setBlockedDraft] = useState(defaultSettings.blockedTerms.join(", "));
+  const [aiUrlDraft, setAiUrlDraft] = useState(defaultSettings.aiServerUrl);
+  const [aiTokenDraft, setAiTokenDraft] = useState(defaultSettings.aiAccessToken);
   const [nextScanAt, setNextScanAt] = useState<number>();
   const [msRemaining, setMsRemaining] = useState(0);
 
@@ -129,6 +137,8 @@ export default function App() {
       setSettings(storedSettings);
       setKeywordDraft(storedSettings.keywords.join(", "));
       setBlockedDraft(storedSettings.blockedTerms.join(", "));
+      setAiUrlDraft(storedSettings.aiServerUrl);
+      setAiTokenDraft(storedSettings.aiAccessToken);
       setTrackedProducts(tracked);
 
       // Abrir o app nao devolve uma tela vazia: o feed da ultima varredura ja
@@ -143,6 +153,8 @@ export default function App() {
         setSearchDraft(savedSearch.draft);
         setFocusTerm(savedSearch.focusTerm);
         setFocusDeals(savedSearch.focusDeals);
+        setFocusPicks(savedSearch.focusPicks ?? []);
+        setFocusAi(savedSearch.focusAi);
         setPriceRange(savedSearch.priceRange);
       }
 
@@ -171,11 +183,13 @@ export default function App() {
     }
 
     const timer = setTimeout(() => {
-      saveSearch({ draft: searchDraft, focusTerm, focusDeals, priceRange }).catch(() => undefined);
+      saveSearch({ draft: searchDraft, focusTerm, focusDeals, focusPicks, focusAi, priceRange }).catch(
+        () => undefined
+      );
     }, SEARCH_SAVE_DELAY_MS);
 
     return () => clearTimeout(timer);
-  }, [focusDeals, focusTerm, priceRange, searchDraft]);
+  }, [focusAi, focusDeals, focusPicks, focusTerm, priceRange, searchDraft]);
 
   // Popup aberto enquanto o service worker varre: o feed novo entra na hora.
   useEffect(
@@ -350,6 +364,8 @@ export default function App() {
         if (term) {
           setFocusTerm(term);
           setFocusDeals(result.deals);
+          setFocusPicks(result.picks ?? []);
+          setFocusAi(result.ai);
         } else {
           setFocusTerm(undefined);
           setDeals(result.deals);
@@ -386,6 +402,8 @@ export default function App() {
     setSearchDraft("");
     setFocusTerm(undefined);
     setFocusDeals([]);
+    setFocusPicks([]);
+    setFocusAi(undefined);
     setPriceRange(EMPTY_PRICE_RANGE);
     // Direto, sem esperar o intervalo: limpar e uma ordem, nao um rascunho.
     clearSavedSearch().catch(() => undefined);
@@ -457,6 +475,18 @@ export default function App() {
   const changeInterval = (autoScanIntervalMinutes: ScanIntervalMinutes) => {
     setNextScanAt(Date.now() + autoScanIntervalMinutes * 60 * 1000);
     persistSettings({ autoScanIntervalMinutes });
+  };
+
+  const saveAiConnection = async () => {
+    const url = aiUrlDraft.trim().replace(/\/+$/, "");
+
+    if (url && !/^https:\/\//i.test(url)) {
+      showMessage("Endereco invalido", "Use o endereco https do app publicado, por exemplo https://meu-radar.vercel.app");
+      return;
+    }
+
+    await persistSettings({ aiServerUrl: url, aiAccessToken: aiTokenDraft.trim() });
+    showMessage("IA configurada", url ? "A proxima busca pela lupa ja usa o Claude." : "Sem endereco, so a analise local.");
   };
 
   const updateFilters = async () => {
@@ -548,6 +578,10 @@ export default function App() {
 
               {focusTerm ? (
                 <SearchBanner term={focusTerm} count={counts.all} onDismiss={clearSearch} />
+              ) : null}
+
+              {focusTerm ? (
+                <AiPicksPanel picks={focusPicks} deals={focusDeals} ai={focusAi} />
               ) : null}
 
               <View style={styles.segmentedWrapper}>
@@ -665,6 +699,64 @@ export default function App() {
 
           {screen === "settings" && (
             <ScrollView style={styles.screen} contentContainerStyle={styles.scrollContent}>
+              <Text style={styles.sectionTitle}>Inteligencia artificial</Text>
+
+              <View style={styles.preferenceRow}>
+                <View style={styles.preferenceText}>
+                  <Text style={styles.preferenceTitle}>Busca refinada pelo Claude</Text>
+                  <Text style={styles.preferenceHint}>
+                    Na busca pela lupa, o Claude traduz o termo para o jeito que as lojas anunciam, descarta
+                    acessorio e versao errada e escolhe as melhores opcoes. A analise local — preco primeiro,
+                    depois nota e avaliacoes — roda sempre, com ou sem ele.
+                  </Text>
+                </View>
+                <Switch
+                  value={settings.aiEnabled}
+                  onValueChange={(aiEnabled) => persistSettings({ aiEnabled })}
+                  trackColor={{ true: palette.switchOn, false: palette.switchOff }}
+                  thumbColor={settings.aiEnabled ? palette.accent : palette.switchThumb}
+                />
+              </View>
+
+              {settings.aiEnabled && !hasSameOriginAi() ? (
+                <View style={styles.formPanel}>
+                  <Text style={styles.inputLabel}>Endereco do app publicado</Text>
+                  <Text style={styles.fieldHint}>
+                    A chave da IA fica no servidor da Vercel, nunca neste aparelho. O aplicativo e a extensao
+                    chegam ate ela por este endereco.
+                  </Text>
+                  <TextInput
+                    value={aiUrlDraft}
+                    onChangeText={setAiUrlDraft}
+                    placeholder="https://meu-radar.vercel.app"
+                    placeholderTextColor={palette.muted}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    keyboardType="url"
+                    style={styles.input}
+                  />
+
+                  <Text style={styles.inputLabel}>Senha da IA (opcional)</Text>
+                  <Text style={styles.fieldHint}>
+                    So se voce definiu AI_ACCESS_TOKEN na Vercel para ninguem mais usar a sua cota.
+                  </Text>
+                  <TextInput
+                    value={aiTokenDraft}
+                    onChangeText={setAiTokenDraft}
+                    placeholder="deixe vazio se nao definiu"
+                    placeholderTextColor={palette.muted}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    secureTextEntry
+                    style={styles.input}
+                  />
+
+                  <Pressable style={styles.secondaryButton} onPress={saveAiConnection}>
+                    <Text style={styles.secondaryButtonText}>Salvar conexao da IA</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+
               <Text style={styles.sectionTitle}>Aparencia</Text>
 
               <View style={styles.formPanel}>

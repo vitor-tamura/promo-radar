@@ -1,5 +1,6 @@
 import { MarketOffer } from "../../types";
-import { fetchPageHtml } from "../httpClient";
+import { assertNotBotWall, fetchPageHtml } from "../httpClient";
+import { readStructuredOffers } from "./structuredData";
 import { decodeEntities, readNextData, SearchProvider, SearchTaskSpec } from "./types";
 
 /**
@@ -48,9 +49,55 @@ type AggregatorHit = {
   cashback?: { cashbackValue?: number | null; formula?: { cashbackRate?: number } | null };
 };
 
+const looksLikeHit = (value: unknown) =>
+  typeof value === "object" &&
+  value !== null &&
+  typeof (value as AggregatorHit).price === "number" &&
+  typeof ((value as AggregatorHit).name ?? (value as AggregatorHit).shortName) === "string";
+
+/**
+ * Procura a lista de resultados em qualquer ponto do JSON. O caminho conhecido
+ * ja mudou de lugar mais de uma vez com reformas do site; em vez de a fonte
+ * inteira cair a cada mudanca, a busca acha o primeiro array que tem cara de
+ * resultado (objetos com nome e preco).
+ */
+const findHitsDeep = (value: unknown, depth = 0): AggregatorHit[] | undefined => {
+  if (depth > 8 || value == null || typeof value !== "object") {
+    return undefined;
+  }
+
+  if (Array.isArray(value)) {
+    if (value.length > 0 && value.filter(looksLikeHit).length >= Math.ceil(value.length / 2)) {
+      return value as AggregatorHit[];
+    }
+
+    for (const item of value) {
+      const found = findHitsDeep(item, depth + 1);
+      if (found) {
+        return found;
+      }
+    }
+
+    return undefined;
+  }
+
+  for (const child of Object.values(value as Record<string, unknown>)) {
+    const found = findHitsDeep(child, depth + 1);
+    if (found) {
+      return found;
+    }
+  }
+
+  return undefined;
+};
+
 const readHits = (payload: unknown): AggregatorHit[] => {
   const hits = (payload as any)?.props?.initialReduxState?.hits?.hits;
-  return Array.isArray(hits) ? (hits as AggregatorHit[]) : [];
+  if (Array.isArray(hits) && hits.length > 0) {
+    return hits as AggregatorHit[];
+  }
+
+  return findHitsDeep((payload as any)?.props) ?? [];
 };
 
 const toOffer = (hit: AggregatorHit, site: AggregatorSite, baseUrl: string): MarketOffer | undefined => {
@@ -92,11 +139,23 @@ const toProvider = (site: AggregatorSite): SearchProvider => ({
       : [{ query: "", label: `${site.name}: ofertas do dia` }],
   search: async (query) => {
     const url = query ? site.buildSearchUrl(query) : site.dealsUrl;
-    const html = await fetchPageHtml(url);
+    const html = assertNotBotWall(await fetchPageHtml(url), site.name);
 
-    return readHits(readNextData(html))
+    const offers = readHits(readNextData(html))
       .map((hit) => toOffer(hit, site, url))
       .filter((offer): offer is MarketOffer => Boolean(offer));
+
+    if (offers.length > 0) {
+      return offers;
+    }
+
+    // Sem a lista interna, o JSON-LD da pagina ainda descreve os produtos.
+    return readStructuredOffers(html, {
+      store: site.name,
+      provider: site.name,
+      keyPrefix: site.key,
+      baseUrl: url
+    });
   }
 });
 

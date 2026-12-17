@@ -2,10 +2,13 @@
 
 import { useEffect, useState } from "react";
 import App from "../../App";
+import { configureAiEndpoint } from "../../src/services/ai/aiClient";
 import { configureServerProxy } from "../../src/services/httpClient";
 
 /** Rota da propria origem que repete a busca do lado do servidor. */
 const SERVER_PROXY_PATH = "/api/fetch";
+/** Rota da IA generativa (Claude), com a chave guardada no servidor. */
+const AI_ENDPOINT_PATH = "/api/ai";
 
 /**
  * O app so monta no navegador.
@@ -22,6 +25,8 @@ export function PromoRadarApp() {
     // Antes do primeiro render do app: e o que tira as buscas de dentro do
     // navegador e as coloca na funcao do servidor, sem restricao de origem.
     configureServerProxy(SERVER_PROXY_PATH);
+    // A IA generativa tambem roda no servidor, com a chave guardada la.
+    configureAiEndpoint(AI_ENDPOINT_PATH);
     setMounted(true);
   }, []);
 
