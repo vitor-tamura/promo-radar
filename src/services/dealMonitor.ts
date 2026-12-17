@@ -18,6 +18,7 @@ import {
   StorePreference
 } from "../types";
 import { searchMarket } from "./marketSearch";
+import { configureTelegramChannels } from "./providers/telegram";
 import { curateDeals, isAiAvailable, MAX_CANDIDATES, refineQuery, RefinedQuery, toCandidate } from "./ai/aiClient";
 import { analyzeDeals, MIN_FOCUS_RELEVANCE, parseQuery, scoreRelevance } from "./ai/productIntelligence";
 import { getBaselines, recordOffers, PriceBaseline } from "./priceHistory";
@@ -378,6 +379,9 @@ export const scanDeals = async (
     ...settings.blockedTerms,
     ...(refined?.exclude ?? []).filter((term) => !focusWords.has(normalize(term)))
   ];
+
+  // Os canais vem das preferencias; registrados antes de a fila ser montada.
+  configureTelegramChannels(settings.telegramChannels);
 
   const { offers, providers } = await searchMarket({
     keywords: settings.keywords,

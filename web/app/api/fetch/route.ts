@@ -32,6 +32,8 @@ const ALLOWED_HOSTS = [
   "grupokabum.com.br",
   "mercadolivre.com.br",
   "promobit.com.br",
+  // So a previa publica dos canais (t.me/s/...): e o que o radar le do Telegram.
+  "t.me",
   "economia.awesomeapi.com.br"
 ];
 

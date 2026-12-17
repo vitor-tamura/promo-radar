@@ -50,6 +50,7 @@ import { ALL_CATEGORIES, CategoryFilter } from "./src/ui/CategoryFilter";
 import { SortButton, SortMode, sortDeals } from "./src/ui/SortButton";
 import { AiPicksPanel } from "./src/ui/AiPicksPanel";
 import { hasSameOriginAi } from "./src/services/ai/aiClient";
+import { normalizeChannel } from "./src/services/providers/telegram";
 import {
   EMPTY_PRICE_RANGE,
   filterByPrice,
@@ -111,6 +112,7 @@ export default function App() {
   const [trackedProducts, setTrackedProducts] = useState(0);
   const [keywordDraft, setKeywordDraft] = useState(defaultSettings.keywords.join(", "));
   const [blockedDraft, setBlockedDraft] = useState(defaultSettings.blockedTerms.join(", "));
+  const [telegramDraft, setTelegramDraft] = useState(defaultSettings.telegramChannels.join(", "));
   const [aiUrlDraft, setAiUrlDraft] = useState(defaultSettings.aiServerUrl);
   const [aiTokenDraft, setAiTokenDraft] = useState(defaultSettings.aiAccessToken);
   const [nextScanAt, setNextScanAt] = useState<number>();
@@ -138,6 +140,7 @@ export default function App() {
       setKeywordDraft(storedSettings.keywords.join(", "));
       setBlockedDraft(storedSettings.blockedTerms.join(", "));
       setAiUrlDraft(storedSettings.aiServerUrl);
+      setTelegramDraft(storedSettings.telegramChannels.join(", "));
       setAiTokenDraft(storedSettings.aiAccessToken);
       setTrackedProducts(tracked);
 
@@ -490,9 +493,16 @@ export default function App() {
   };
 
   const updateFilters = async () => {
+    // Aceita "@canal" e o link inteiro; o que nao for nome de canal valido fica de fora.
+    const telegramChannels = [
+      ...new Set(splitTerms(telegramDraft).map(normalizeChannel).filter((name): name is string => Boolean(name)))
+    ];
+    setTelegramDraft(telegramChannels.join(", "));
+
     await persistSettings({
       keywords: splitTerms(keywordDraft),
-      blockedTerms: splitTerms(blockedDraft)
+      blockedTerms: splitTerms(blockedDraft),
+      telegramChannels
     });
 
     showMessage("Filtros salvos", "A proxima varredura ja usa os novos termos.");
@@ -916,6 +926,22 @@ export default function App() {
                   onChangeText={setKeywordDraft}
                   placeholder="ssd, notebook, smart tv"
                   placeholderTextColor={palette.muted}
+                  style={styles.input}
+                />
+
+                <Text style={styles.inputLabel}>Canais do Telegram</Text>
+                <Text style={styles.fieldHint}>
+                  Canais publicos de promocao lidos a cada varredura, separados por virgula. Vale o nome
+                  (ofertasdecomputador), com @ ou o link t.me. O canal precisa ter previa publica: abra
+                  t.me/s/nome no navegador e veja se as mensagens aparecem.
+                </Text>
+                <TextInput
+                  value={telegramDraft}
+                  onChangeText={setTelegramDraft}
+                  placeholder="ofertasdecomputador, nerdofertas"
+                  placeholderTextColor={palette.muted}
+                  autoCapitalize="none"
+                  autoCorrect={false}
                   style={styles.input}
                 />
 

@@ -1,10 +1,12 @@
 import { MarketOffer } from "../../types";
-import { assertNotBotWall, fetchPageHtml } from "../httpClient";
+import { assertNotBotWall, fetchPageHtml, HttpError } from "../httpClient";
 import { readStructuredOffers } from "./structuredData";
 import { decodeEntities, parseBrlNumber, sanitizeListPrice, keywordTasks, SearchProvider } from "./types";
 
 const STORE_NAME = "Amazon";
 const MAX_RESULTS = 24;
+/** Espera antes de repetir a busca que caiu no desafio anti-robo. */
+const BLOCK_RETRY_MS = 1500;
 
 /** Cada cartao da busca comeca com o data-asin do produto. */
 const CARD_SPLIT = /<div[^>]+data-asin="/g;
@@ -48,7 +50,11 @@ const toOffer = (block: string): MarketOffer | undefined => {
 
   const asin = readAsin(block);
   const rating = block.match(/([\d,]+) de 5 estrelas/)?.[1];
-  const reviews = block.match(/s-underline-text">\(?([\d.]+)\)?</)?.[1];
+  // O total vem no aria-label ("22.032 classificacoes"); o texto visivel abrevia
+  // ("22 mil") e o formato antigo trazia o numero entre parenteses.
+  const reviews =
+    block.match(/aria-label="([\d.]+) (?:classifica|avalia)/)?.[1] ??
+    block.match(/s-underline-text">\(?([\d.]+)\)?</)?.[1];
 
   return {
     productKey: asin ? `amazon:${asin}` : `amazon:${title.toLowerCase().slice(0, 60)}`,
@@ -77,8 +83,18 @@ export const amazonProvider: SearchProvider = {
     }
 
     const url = `https://www.amazon.com.br/s?k=${encodeURIComponent(query)}`;
-    // Captcha chega com status 200: sem esta checagem a Amazon parecia "sem resultado".
-    const html = assertNotBotWall(await fetchPageHtml(url, { allowProxy: false }), STORE_NAME);
+    // Captcha e desafio chegam com status 200: sem esta checagem a Amazon
+    // parecia "sem resultado". O desafio dela e intermitente — medindo, a pagina
+    // seguinte costuma vir normal —, entao vale uma segunda tentativa.
+    const load = async () => assertNotBotWall(await fetchPageHtml(url, { allowProxy: false }), STORE_NAME);
+    const html = await load().catch(async (error: unknown) => {
+      if (error instanceof HttpError && error.kind === "blocked") {
+        await new Promise((resolve) => setTimeout(resolve, BLOCK_RETRY_MS));
+        return load();
+      }
+
+      throw error;
+    });
 
     const offers = html
       .split(CARD_SPLIT)

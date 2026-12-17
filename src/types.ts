@@ -195,6 +195,8 @@ export type AlertSettings = {
   aiServerUrl: string;
   /** Senha opcional da rota de IA, se o servidor exigir uma (AI_ACCESS_TOKEN). */
   aiAccessToken: string;
+  /** Canais publicos do Telegram lidos na varredura (sem @). */
+  telegramChannels: string[];
 };
 
 /** skipped: a fonte ja tinha sido bloqueada nesta varredura e a consulta nem saiu. */

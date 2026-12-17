@@ -99,6 +99,42 @@ senao a tela pisca branca ao abrir no escuro: o popup da extensao tem
 assim que monta, reescreve `data-theme` e a meta `theme-color` com o tema que
 estiver valendo — inclusive um fixado contra o sistema.
 
+## Canais do Telegram
+
+Muitos canais de promocao publicam no Telegram antes de qualquer agregador. Todo
+canal publico tem uma previa na web (`t.me/s/<canal>`) com as ultimas mensagens,
+sem login e sem chave, e e dela que o radar le. Na lupa ele usa a busca do
+proprio canal (`t.me/s/<canal>?q=termo`), que acha a oferta mesmo dias depois.
+
+Cada mensagem e texto livre, entao o leitor procura as partes por padrao:
+
+- **Produto:** a linha marcada com seta (➡️) ou, sem ela, a primeira que nao e
+  chamada ("Quer jogar sem gastar muito?", "TOP PRECO‼️").
+- **Preco:** o valor em R$, ignorando o que e regra de cupom ("R$ 100 OFF",
+  "acima de R$ 999"). "De R$ X por R$ Y" vira preco cheio e preco.
+- **Loja:** pelo link. Encurtador de afiliado ja diz a loja (`meli.la`,
+  `link.amazon`, `s.shopee`, `a.aliexpress`), e alguns poem a loja no caminho
+  (`ofertou.ai/...-Kabum`).
+- **Cupom:** o codigo depois de "cupom", se tiver cara de codigo.
+
+Mensagem sem nome ou sem preco e cupom (aviso, enquete, lista de cupons) fica de
+fora, e no feed vale so o que saiu nos ultimos tres dias. As ofertas passam pelo
+filtro de palavras-chave: canal geral posta de perfume a pneu.
+
+Os canais ficam em **Alertas › Canais do Telegram**. Vem quatro ligados
+(`ofertasdecomputador`, `nerdofertas`, `promotop`, `CanaltechOfertas`), com os
+nomes verdadeiros: alguns enderecos de `t.me` sao apelidos de outro canal —
+`t.me/s/promobit`, por exemplo, mostra o "ofertasdecomputador", que nao e do
+Promobit. Canal sem previa publica aparece no painel da varredura com esse aviso.
+
+### E o Pelando?
+
+O Pelando responde a qualquer leitura automatizada com o desafio do Cloudflare
+("Just a moment..."). E uma decisao do site de nao ser lido por programa, e o
+radar nao contorna isso. Os caminhos que respeitam essa decisao sao uma API ou
+parceria oficial com o Pelando, ou um canal publico deles no Telegram, se houver
+um com previa aberta — nesse caso basta acrescenta-lo em Alertas.
+
 ## Inteligencia artificial
 
 A busca pela lupa passa por duas camadas de IA. A primeira roda sempre, no
@@ -165,8 +201,9 @@ quantidade de pedidos. O radar trata cada caso:
 
 - **Falha passageira** (rede, timeout, 5xx, 429 com espera curta) ganha uma
   segunda tentativa com espera, respeitando o `Retry-After`.
-- **Bloqueio** e reconhecido mesmo quando chega com status 200: captcha da
-  Amazon, "trafego suspeito" do Mercado Livre, desafio do Cloudflare. Antes eles
+- **Bloqueio** e reconhecido mesmo quando chega com status 200: captcha e
+  desafio do Akamai na Amazon, "trafego suspeito" do Mercado Livre, Cloudflare e
+  o firewall do GoCache no Promobit. Antes eles
   apareciam como "sem resultado". Duas falhas por bloqueio seguidas tiram a fonte
   do resto da varredura, em vez de insistir em dezenas de consultas que vao
   falhar do mesmo jeito.
@@ -181,6 +218,13 @@ quantidade de pedidos. O radar trata cada caso:
 
 O painel do fim da varredura mostra uma linha por fonte, com quantas consultas
 falharam e o motivo em portugues.
+
+O desafio da Amazon e intermitente: medindo, a pagina seguinte costuma vir
+normal, entao a busca dela tem uma segunda tentativa. Ja o Mercado Livre e a
+pagina de loja do Promobit bloqueiam por endereco de origem: servidor de nuvem
+(como a Vercel) leva captcha com frequencia, conexao de casa quase nunca. Por
+isso a extensao e o aplicativo, que buscam da sua propria conexao, alcancam mais
+do que o app web publicado.
 
 ## Aplicativo web (Vercel)
 
@@ -359,7 +403,7 @@ App.tsx                    interface principal
 src/services/              varredura, classificacao, notificacao, impostos
 src/services/ai/           analise local de produtos e ponte com o Claude
 src/services/providers/    um modulo por fonte (Buscape, Zoom, Amazon, KaBuM,
-                           Mercado Livre, Promobit)
+                           Mercado Livre, Promobit, Telegram)
 src/storage/               preferencias, historico de precos e cache do feed
 src/platform/extension.ts  ponte com as APIs do Chrome (inerte fora da extensao)
 extension/                 manifesto, service worker e adaptadores da extensao

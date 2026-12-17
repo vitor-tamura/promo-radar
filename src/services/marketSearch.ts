@@ -5,6 +5,7 @@ import { kabumProvider } from "./providers/kabumStore";
 import { mercadoLivreProvider } from "./providers/mercadoLivre";
 import { aggregatorProviders } from "./providers/priceAggregator";
 import { promobitProvider } from "./providers/promobit";
+import { telegramProvider } from "./providers/telegram";
 import { SearchProvider, SearchTaskSpec, StoreTarget } from "./providers/types";
 
 /**
@@ -73,7 +74,8 @@ const allProviders: SearchProvider[] = [
   amazonProvider,
   kabumProvider,
   mercadoLivreProvider,
-  promobitProvider
+  promobitProvider,
+  telegramProvider
 ];
 
 export const allProviderCount = allProviders.length;

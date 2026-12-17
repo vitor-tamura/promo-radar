@@ -1,3 +1,4 @@
+import { DEFAULT_TELEGRAM_CHANNELS } from "../services/providers/telegramChannels";
 import { AlertSettings, StorePreference } from "../types";
 
 /**
@@ -102,5 +103,6 @@ export const defaultSettings: AlertSettings = {
   theme: "system",
   aiEnabled: true,
   aiServerUrl: "",
-  aiAccessToken: ""
+  aiAccessToken: "",
+  telegramChannels: DEFAULT_TELEGRAM_CHANNELS
 };

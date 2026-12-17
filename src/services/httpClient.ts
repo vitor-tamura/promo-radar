@@ -114,7 +114,11 @@ const BOT_WALL_PATTERNS = [
   /account-verification|suspicious-traffic|tr[aá]fego suspeito/i,
   /cf-browser-verification|Just a moment\.\.\.|Attention Required! \| Cloudflare/i,
   /<title>\s*(Access Denied|Acesso negado|Robot Check)\s*<\/title>/i,
-  /px-captcha|perimeterx|datadome/i
+  /px-captcha|perimeterx|datadome/i,
+  // Desafio do Akamai (Amazon): pagina de 2 KB, status 200, titulo vazio.
+  /triggerInterstitialChallenge|akam-logo/i,
+  // Firewall do GoCache (Promobit): "Verificacao de seguranca".
+  /gocache-error-page/i
 ];
 
 /** True quando o corpo e uma parede anti-robo, e nao a pagina pedida. */
@@ -248,7 +252,11 @@ export const fetchPageHtml = async (url: string, options: FetchOptions = {}): Pr
       throw error;
     }
 
-    return fetchThroughProxy(url);
+    // Se o leitor de reserva tambem falhar, vale o erro do acesso direto: ele diz
+    // o que aconteceu na loja (bloqueio, 404), e o do leitor so diria "falhou".
+    return fetchThroughProxy(url).catch(() => {
+      throw error;
+    });
   }
 };
 
