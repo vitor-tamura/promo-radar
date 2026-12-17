@@ -1,18 +1,13 @@
 import { useRef } from "react";
 import { Animated, Pressable, Text, TextInput, View } from "react-native";
-import { Deal } from "../types";
+import { Deal, PriceRange } from "../types";
+import { hasPriceRange, isInPriceRange } from "../services/priceRange";
 import { createThemedStyles, useNative, usePalette } from "./theme";
 
-/** Intervalo aberto dos dois lados: sem minimo, sem maximo, ou so um deles. */
-export type PriceRange = {
-  min?: number;
-  max?: number;
-};
+export type { PriceRange };
+export { hasPriceRange };
 
 export const EMPTY_PRICE_RANGE: PriceRange = {};
-
-export const hasPriceRange = (range: PriceRange) =>
-  range.min !== undefined || range.max !== undefined;
 
 /** Faixas prontas, para o caso comum nao exigir digitar dois numeros. */
 const PRESETS: { label: string; range: PriceRange }[] = [
@@ -25,25 +20,8 @@ const PRESETS: { label: string; range: PriceRange }[] = [
 
 const sameRange = (a: PriceRange, b: PriceRange) => a.min === b.min && a.max === b.max;
 
-/**
- * Oferta sem preco proprio — cupom e cashback, que valem no carrinho — nao esta
- * em intervalo nenhum: pedir "de R$ 100 a R$ 300" e pedir coisas que custam
- * isso. Enquanto nao ha filtro de preco elas seguem no feed normalmente.
- */
-export const matchesPriceRange = (deal: Deal, range: PriceRange) => {
-  if (!hasPriceRange(range)) {
-    return true;
-  }
-
-  if (deal.price <= 0) {
-    return false;
-  }
-
-  return (
-    (range.min === undefined || deal.price >= range.min) &&
-    (range.max === undefined || deal.price <= range.max)
-  );
-};
+/** Cupom e cashback, sem preco proprio, ficam de fora enquanto houver faixa. */
+export const matchesPriceRange = (deal: Deal, range: PriceRange) => isInPriceRange(deal.price, range);
 
 export const filterByPrice = (deals: Deal[], range: PriceRange) =>
   hasPriceRange(range) ? deals.filter((deal) => matchesPriceRange(deal, range)) : deals;
@@ -186,8 +164,10 @@ export function PriceFilterPanel({ value, onChange }: Pick<Props, "value" | "onC
       </View>
 
       <Text style={styles.hint}>
-        Cupom e cashback ficam de fora enquanto houver filtro de preco: o desconto
-        deles so aparece no carrinho, entao nao ha valor para comparar.
+        A faixa recorta a lista na hora e, ao tocar na lupa, vai junto para a busca:
+        as lojas que aceitam filtro de preco ja respondem dentro dela, e as escolhas
+        da IA ficam so entre o que cabe na faixa. Cupom e cashback ficam de fora,
+        porque o desconto deles so aparece no carrinho.
       </Text>
     </View>
   );

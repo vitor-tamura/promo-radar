@@ -64,6 +64,24 @@ O recorte acontece antes das abas, junto com o texto da busca: as contagens de
 Promos, Cupons e Suspeitos e a lista de categorias descrevem o que a lista vai
 mostrar, e nao um total que o filtro ja tirou da frente.
 
+### Faixa de preco na busca
+
+Com uma faixa escolhida, tocar na lupa leva a faixa para a busca, e nao so para a
+tela:
+
+- **Nas lojas:** Amazon e KaBuM recebem a faixa na propria consulta, entao a
+  primeira pagina ja vem cheia de opcoes dentro dela, em vez de itens que o
+  recorte jogaria fora. As outras fontes nao filtram preco na consulta; o recorte
+  final vale para todas.
+- **Na analise:** menor preco, custo-beneficio e comparacao com a mediana sao
+  calculados so entre o que cabe na faixa.
+- **Na IA:** o refinamento sabe o orcamento e prefere variacoes do produto que
+  costumam custar dentro dele; a revisao escolhe so entre candidatos da faixa.
+
+O banner da busca mostra com que faixa ela foi feita. Mudou a faixa depois? A lista
+so recorta o que ja veio — ampliar a faixa nao traz o que a busca nao pediu —, entao
+o banner troca para **Buscar nesta faixa**.
+
 Oferta sem preco proprio — cupom e cashback, cujo desconto so aparece no carrinho
 — fica de fora enquanto houver filtro de preco. Pedir "de R$ 100 a R$ 300" e pedir
 coisas que custam isso, e um cupom nao custa nada. Sem filtro elas seguem no feed

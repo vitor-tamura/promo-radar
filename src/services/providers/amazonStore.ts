@@ -1,4 +1,5 @@
-import { MarketOffer } from "../../types";
+import { MarketOffer, PriceRange } from "../../types";
+import { hasPriceRange } from "../priceRange";
 import { assertNotBotWall, fetchPageHtml, HttpError } from "../httpClient";
 import { readStructuredOffers } from "./structuredData";
 import { decodeEntities, parseBrlNumber, sanitizeListPrice, keywordTasks, SearchProvider } from "./types";
@@ -70,6 +71,24 @@ const toOffer = (block: string): MarketOffer | undefined => {
   };
 };
 
+/**
+ * Faixa de preco na propria busca: sem ela a primeira pagina vem cheia de itens
+ * fora da faixa, que o recorte final jogaria fora. So o minimo e aproximado na
+ * Amazon; o recorte final acerta o resto.
+ */
+const priceParams = (range: PriceRange | undefined) => {
+  if (!hasPriceRange(range)) {
+    return "";
+  }
+
+  const parts = [
+    range.min !== undefined ? `low-price=${Math.floor(range.min)}` : "",
+    range.max !== undefined ? `high-price=${Math.ceil(range.max)}` : ""
+  ].filter(Boolean);
+
+  return `&${parts.join("&")}`;
+};
+
 export const amazonProvider: SearchProvider = {
   key: "amazon",
   name: STORE_NAME,
@@ -77,12 +96,12 @@ export const amazonProvider: SearchProvider = {
   // Sem cabecalhos CORS na busca; o leitor tambem nao devolve os cartoes completos.
   availableOnWeb: false,
   buildTasks: keywordTasks(STORE_NAME),
-  search: async (query) => {
+  search: async (query, options) => {
     if (!query) {
       return [];
     }
 
-    const url = `https://www.amazon.com.br/s?k=${encodeURIComponent(query)}`;
+    const url = `https://www.amazon.com.br/s?k=${encodeURIComponent(query)}${priceParams(options?.priceRange)}`;
     // Captcha e desafio chegam com status 200: sem esta checagem a Amazon
     // parecia "sem resultado". O desafio dela e intermitente — medindo, a pagina
     // seguinte costuma vir normal —, entao vale uma segunda tentativa.

@@ -54,6 +54,7 @@ import { normalizeChannel } from "./src/services/providers/telegram";
 import {
   EMPTY_PRICE_RANGE,
   filterByPrice,
+  hasPriceRange,
   PriceFilterButton,
   PriceFilterPanel,
   PriceRange
@@ -101,6 +102,8 @@ export default function App() {
   const [focusDeals, setFocusDeals] = useState<Deal[]>([]);
   const [focusPicks, setFocusPicks] = useState<DealPick[]>([]);
   const [focusAi, setFocusAi] = useState<AiReport>();
+  /** Faixa de preco usada na ultima busca dirigida. */
+  const [focusRange, setFocusRange] = useState<PriceRange>(EMPTY_PRICE_RANGE);
   const [priceRange, setPriceRange] = useState<PriceRange>(EMPTY_PRICE_RANGE);
   const [priceOpen, setPriceOpen] = useState(false);
   const [stores, setStores] = useState<StorePreference[]>(defaultStorePreferences);
@@ -158,6 +161,7 @@ export default function App() {
         setFocusDeals(savedSearch.focusDeals);
         setFocusPicks(savedSearch.focusPicks ?? []);
         setFocusAi(savedSearch.focusAi);
+        setFocusRange(savedSearch.focusRange ?? EMPTY_PRICE_RANGE);
         setPriceRange(savedSearch.priceRange);
       }
 
@@ -186,13 +190,13 @@ export default function App() {
     }
 
     const timer = setTimeout(() => {
-      saveSearch({ draft: searchDraft, focusTerm, focusDeals, focusPicks, focusAi, priceRange }).catch(
+      saveSearch({ draft: searchDraft, focusTerm, focusDeals, focusPicks, focusAi, priceRange, focusRange }).catch(
         () => undefined
       );
     }, SEARCH_SAVE_DELAY_MS);
 
     return () => clearTimeout(timer);
-  }, [focusAi, focusDeals, focusPicks, focusTerm, priceRange, searchDraft]);
+  }, [focusAi, focusDeals, focusPicks, focusRange, focusTerm, priceRange, searchDraft]);
 
   // Popup aberto enquanto o service worker varre: o feed novo entra na hora.
   useEffect(
@@ -358,7 +362,10 @@ export default function App() {
         const knownProductKeys = new Set(previous.map((deal) => deal.productKey));
         const result = await scanDeals(stores, settings, knownProductKeys, {
           onProgress: setProgress,
-          focusTerm: term
+          focusTerm: term,
+          // A faixa escolhida vai junto: as lojas ja respondem dentro dela e a IA
+          // escolhe so entre o que cabe nela.
+          priceRange: term ? priceRange : undefined
         });
 
         setOutcome(result);
@@ -369,6 +376,7 @@ export default function App() {
           setFocusDeals(result.deals);
           setFocusPicks(result.picks ?? []);
           setFocusAi(result.ai);
+          setFocusRange(result.priceRange ?? EMPTY_PRICE_RANGE);
         } else {
           setFocusTerm(undefined);
           setDeals(result.deals);
@@ -398,7 +406,7 @@ export default function App() {
         }
       }
     },
-    [deals, focusDeals, settings, stores]
+    [deals, focusDeals, priceRange, settings, stores]
   );
 
   const clearSearch = useCallback(() => {
@@ -407,6 +415,7 @@ export default function App() {
     setFocusDeals([]);
     setFocusPicks([]);
     setFocusAi(undefined);
+    setFocusRange(EMPTY_PRICE_RANGE);
     setPriceRange(EMPTY_PRICE_RANGE);
     // Direto, sem esperar o intervalo: limpar e uma ordem, nao um rascunho.
     clearSavedSearch().catch(() => undefined);
@@ -417,7 +426,9 @@ export default function App() {
     if (focusTerm) {
       return {
         title: `Nada para "${focusTerm}"`,
-        text: "Nenhuma fonte tem promocao deste produto agora. Tente um termo mais curto ou deixe o radar avisar quando aparecer."
+        text: hasPriceRange(priceRange)
+          ? "Nada deste produto cabe nessa faixa de preco agora. Amplie a faixa e toque em Buscar nesta faixa, ou deixe o radar avisar quando aparecer."
+          : "Nenhuma fonte tem promocao deste produto agora. Tente um termo mais curto ou deixe o radar avisar quando aparecer."
       };
     }
 
@@ -436,7 +447,7 @@ export default function App() {
     }
 
     return { title: "Nada neste filtro", text: "Troque a aba ou rode uma nova analise." };
-  }, [focusTerm, searchDraft, sourceDeals.length]);
+  }, [focusTerm, priceRange, searchDraft, sourceDeals.length]);
 
   // Reagenda o ciclo sempre que a analise automatica muda de estado ou intervalo.
   useEffect(() => {
@@ -587,7 +598,15 @@ export default function App() {
               />
 
               {focusTerm ? (
-                <SearchBanner term={focusTerm} count={counts.all} onDismiss={clearSearch} />
+                <SearchBanner
+                  term={focusTerm}
+                  count={counts.all}
+                  searchedRange={focusRange}
+                  currentRange={priceRange}
+                  onSearchAgain={() => runScan(focusTerm)}
+                  busy={isScanning}
+                  onDismiss={clearSearch}
+                />
               ) : null}
 
               <View style={styles.segmentedWrapper}>
@@ -631,9 +650,12 @@ export default function App() {
                 renderItem={({ item, index }) => <DealCard deal={item} index={index} />}
                 ItemSeparatorComponent={() => <View style={styles.itemGap} />}
                 // Os destaques da IA rolam junto com a lista: fixos no topo, eles
-                // tomavam quase toda a altura do popup e a lista sumia.
+                // tomavam quase toda a altura do popup e a lista sumia. Recebem a
+                // lista ja recortada: destaque fora da faixa de preco nao aparece.
                 ListHeaderComponent={
-                  focusTerm ? <AiPicksPanel picks={focusPicks} deals={focusDeals} ai={focusAi} /> : null
+                  focusTerm ? (
+                    <AiPicksPanel picks={focusPicks} deals={filteredDeals} ai={focusAi} />
+                  ) : null
                 }
                 ListEmptyComponent={
                   <View style={styles.emptyState}>

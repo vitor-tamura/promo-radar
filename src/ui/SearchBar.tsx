@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { ActivityIndicator, Animated, Pressable, Text, TextInput, View } from "react-native";
-import { Deal } from "../types";
+import { Deal, PriceRange } from "../types";
+import { hasPriceRange, samePriceRange } from "../services/priceRange";
 import { createThemedStyles, useNative, usePalette } from "./theme";
 
 const normalize = (value: string) =>
@@ -109,17 +110,52 @@ export function SearchBar({ value, onChangeText, onSubmit, onClear, busy }: Prop
   );
 }
 
-/** Faixa que avisa que o feed na tela e o resultado de uma busca, nao o radar. */
+const money = new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 0 });
+
+const describeBudget = (range: PriceRange) => {
+  if (range.min !== undefined && range.max !== undefined) {
+    return `de R$ ${money.format(range.min)} a ${money.format(range.max)}`;
+  }
+
+  return range.max !== undefined
+    ? `ate R$ ${money.format(range.max)}`
+    : `a partir de R$ ${money.format(range.min ?? 0)}`;
+};
+
+/**
+ * Faixa que avisa que o feed na tela e o resultado de uma busca, nao o radar.
+ *
+ * Tambem diz com que faixa de preco a busca foi feita. Se a faixa mudar depois,
+ * a lista so recorta o que ja veio — ampliar a faixa nao traz o que a busca nao
+ * pediu —, entao o banner oferece buscar de novo.
+ */
 export function SearchBanner({
   term,
   count,
+  searchedRange,
+  currentRange,
+  onSearchAgain,
+  busy,
   onDismiss
 }: {
   term: string;
   count: number;
+  searchedRange: PriceRange;
+  currentRange: PriceRange;
+  onSearchAgain: () => void;
+  busy: boolean;
   onDismiss: () => void;
 }) {
   const styles = useStyles();
+  const rangeChanged = !samePriceRange(searchedRange, currentRange);
+
+  const hint = rangeChanged
+    ? hasPriceRange(currentRange)
+      ? `Faixa mudou para ${describeBudget(currentRange)}.`
+      : "Faixa de preco removida."
+    : hasPriceRange(searchedRange)
+      ? `Buscado ${describeBudget(searchedRange)}.`
+      : "Varredura dirigida, em qualquer faixa de preco.";
 
   return (
     <View style={styles.banner}>
@@ -128,12 +164,18 @@ export function SearchBanner({
           {count} {count === 1 ? "oferta" : "ofertas"} para "{term}"
         </Text>
         <Text style={styles.bannerHint} numberOfLines={1}>
-          Varredura dirigida, sem filtro de faixa de desconto.
+          {hint}
         </Text>
       </View>
-      <Pressable onPress={onDismiss} hitSlop={8} accessibilityRole="button">
-        <Text style={styles.bannerAction}>Voltar ao radar</Text>
-      </Pressable>
+      {rangeChanged ? (
+        <Pressable onPress={onSearchAgain} disabled={busy} hitSlop={8} accessibilityRole="button">
+          <Text style={styles.bannerAction}>Buscar nesta faixa</Text>
+        </Pressable>
+      ) : (
+        <Pressable onPress={onDismiss} hitSlop={8} accessibilityRole="button">
+          <Text style={styles.bannerAction}>Voltar ao radar</Text>
+        </Pressable>
+      )}
     </View>
   );
 }

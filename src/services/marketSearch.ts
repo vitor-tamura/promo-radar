@@ -1,4 +1,4 @@
-import { MarketOffer, ProviderResult, ScanProgress } from "../types";
+import { MarketOffer, PriceRange, ProviderResult, ScanProgress } from "../types";
 import { describeError, isWeb, hasServerProxy, HttpError } from "./httpClient";
 import { amazonProvider } from "./providers/amazonStore";
 import { kabumProvider } from "./providers/kabumStore";
@@ -61,6 +61,11 @@ export type MarketSearchRequest = {
    * cada uma: e o unico caminho para as que nao aparecem sozinhas.
    */
   stores?: StoreTarget[];
+  /**
+   * Faixa de preco da busca dirigida. Vai para as fontes que filtram preco na
+   * propria consulta; as consultas por loja e o feed nao a recebem.
+   */
+  priceRange?: PriceRange;
   onProgress?: (progress: ScanProgress) => void;
 };
 
@@ -92,6 +97,8 @@ type SearchTask = {
   provider: SearchProvider;
   query: string;
   label: string;
+  /** True para as consultas do produto pesquisado, que levam a faixa de preco. */
+  focused?: boolean;
 };
 
 const cleanTerms = (terms: string[]) =>
@@ -142,7 +149,7 @@ const buildTasks = ({ keywords, focusTerm, extraFocusTerms = [], stores = [] }: 
    * um produto devolveria so o que Buscape, Zoom e a busca do Promobit conhecem,
    * e as demais lojas ficariam de fora mesmo tendo o produto em promocao.
    */
-  const specsFor = (provider: SearchProvider): SearchTaskSpec[] => {
+  const specsFor = (provider: SearchProvider): (SearchTaskSpec & { focused?: boolean })[] => {
     const focusTasks = provider.buildFocusTasks ?? ((value: string) => provider.buildTasks([value]));
     const base = term
       ? focusTerms.flatMap((value) => focusTasks(value))
@@ -153,7 +160,7 @@ const buildTasks = ({ keywords, focusTerm, extraFocusTerms = [], stores = [] }: 
       (spec, index) => base.findIndex((other) => other.query === spec.query) === index
     );
 
-    return [...unique, ...storeSpecs(provider)];
+    return [...unique.map((spec) => ({ ...spec, focused: Boolean(term) })), ...storeSpecs(provider)];
   };
 
   return interleave(
@@ -240,7 +247,10 @@ export const searchMarket = async (request: MarketSearchRequest): Promise<Market
     onProgress?.({ current: completed, total: tasks.length, label: task.label });
 
     try {
-      const offers = await task.provider.search(task.query);
+      const offers = await task.provider.search(
+        task.query,
+        task.focused && request.priceRange ? { priceRange: request.priceRange } : undefined
+      );
       consecutiveBlocks.set(task.provider.key, 0);
       collected.push(...offers);
       providers.push({

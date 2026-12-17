@@ -13,11 +13,13 @@ import {
   DealPick,
   DealKind,
   MarketOffer,
+  PriceRange,
   ScanOutcome,
   ScanProgress,
   StorePreference
 } from "../types";
 import { searchMarket } from "./marketSearch";
+import { hasPriceRange, isInPriceRange } from "./priceRange";
 import { configureTelegramChannels } from "./providers/telegram";
 import { curateDeals, isAiAvailable, MAX_CANDIDATES, refineQuery, RefinedQuery, toCandidate } from "./ai/aiClient";
 import { analyzeDeals, MIN_FOCUS_RELEVANCE, parseQuery, scoreRelevance } from "./ai/productIntelligence";
@@ -344,16 +346,24 @@ export type ScanRequest = {
    * e nada entra no resultado sem casar com ele, nem mesmo a curadoria.
    */
   focusTerm?: string;
+  /**
+   * Faixa de preco da busca dirigida: vai para as lojas que filtram na propria
+   * consulta, para a IA e, no fim, recorta o resultado — as escolhas e a
+   * comparacao de preco ficam so entre o que cabe nela.
+   */
+  priceRange?: PriceRange;
 };
 
 export const scanDeals = async (
   stores: StorePreference[],
   settings: AlertSettings,
   knownProductKeys: Set<string> = new Set(),
-  { onProgress, focusTerm }: ScanRequest = {}
+  { onProgress, focusTerm, priceRange: requestedRange }: ScanRequest = {}
 ): Promise<ScanOutcome> => {
   const startedAt = Date.now();
   const focus = focusTerm?.trim();
+  // A faixa so vale na busca dirigida; o feed do radar continua amplo.
+  const priceRange = focus && hasPriceRange(requestedRange) ? requestedRange : undefined;
   const ai: AiReport = { engine: "local" };
 
   /**
@@ -365,7 +375,7 @@ export const scanDeals = async (
   if (focus && isAiAvailable(settings)) {
     onProgress?.({ current: 0, total: 1, label: "IA: refinando a busca" });
     try {
-      refined = await refineQuery(settings, focus);
+      refined = await refineQuery(settings, focus, priceRange);
       ai.engine = "claude";
       ai.refinedQueries = refined.queries;
     } catch (error) {
@@ -390,6 +400,7 @@ export const scanDeals = async (
     // So as lojas ligadas: pedir a pagina de uma loja que o filtro vai descartar
     // logo depois seria uma requisicao jogada fora.
     stores: enabledStoreTargets(stores),
+    priceRange,
     onProgress
   });
 
@@ -410,7 +421,8 @@ export const scanDeals = async (
         : // Oferta de curadoria ja e uma promocao garimpada: nao passa pelo filtro
           // de palavras-chave, que existe para direcionar a busca por produto.
           offer.curated || matchesKeyword(offer, settings.keywords)) &&
-      isStoreAllowed(offer, stores, settings.includeUnlistedStores)
+      isStoreAllowed(offer, stores, settings.includeUnlistedStores) &&
+      isInPriceRange(offer.price, priceRange)
   );
 
   const baselines = await getBaselines(relevantOffers);
@@ -452,7 +464,7 @@ export const scanDeals = async (
 
   if (focus && deals.length > 0 && isAiAvailable(settings)) {
     onProgress?.({ current: 1, total: 1, label: "IA: comparando as melhores opcoes" });
-    const reviewed = await reviewWithClaude(settings, focus, deals, picks).catch((error: unknown) => {
+    const reviewed = await reviewWithClaude(settings, focus, deals, picks, priceRange).catch((error: unknown) => {
       ai.error = error instanceof Error ? error.message : "IA indisponivel";
       return undefined;
     });
@@ -477,7 +489,8 @@ export const scanDeals = async (
     usedFallback,
     focusTerm: focus,
     picks: focus ? picks : undefined,
-    ai: focus ? ai : undefined
+    ai: focus ? ai : undefined,
+    priceRange
   };
 };
 
@@ -493,14 +506,15 @@ const reviewWithClaude = async (
   settings: AlertSettings,
   term: string,
   deals: Deal[],
-  localPicks: DealPick[]
+  localPicks: DealPick[],
+  priceRange?: PriceRange
 ) => {
   const candidates = deals.filter((deal) => deal.price > 0).slice(0, MAX_CANDIDATES);
   if (candidates.length === 0) {
     return undefined;
   }
 
-  const result = await curateDeals(settings, term, candidates.map(toCandidate));
+  const result = await curateDeals(settings, term, candidates.map(toCandidate), priceRange);
   const rejected = new Set(result.reject);
   const reviewedKeys = new Set(candidates.map((deal) => deal.productKey));
 

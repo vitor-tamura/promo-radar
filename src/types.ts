@@ -219,6 +219,12 @@ export type ScanProgress = {
   label: string;
 };
 
+/** Intervalo aberto dos dois lados: sem minimo, sem maximo, ou so um deles. */
+export type PriceRange = {
+  min?: number;
+  max?: number;
+};
+
 export type ScanOutcome = {
   deals: Deal[];
   /** Ofertas que passaram pelos filtros e ainda nao estavam no feed. */
@@ -234,4 +240,6 @@ export type ScanOutcome = {
   /** Destaques escolhidos pela IA na busca dirigida. */
   picks?: DealPick[];
   ai?: AiReport;
+  /** Faixa de preco aplicada na busca dirigida, quando havia uma. */
+  priceRange?: PriceRange;
 };

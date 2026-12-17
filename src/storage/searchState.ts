@@ -22,6 +22,8 @@ export type SavedSearch = {
   focusAi?: AiReport;
   /** Intervalo de preco em vigor no feed. */
   priceRange: PriceRange;
+  /** Faixa com que a busca dirigida foi feita, para saber se o resultado ainda vale. */
+  focusRange?: PriceRange;
   savedAt: number;
 };
 
@@ -79,6 +81,7 @@ export const loadSearch = async (): Promise<SavedSearch | undefined> => {
       focusDeals: stale || !Array.isArray(cached.focusDeals) ? [] : cached.focusDeals,
       focusPicks: stale || !Array.isArray(cached.focusPicks) ? [] : cached.focusPicks,
       focusAi: stale ? undefined : cached.focusAi,
+      focusRange: stale ? undefined : cached.focusRange,
       // O intervalo nao envelhece: ele descreve o que voce quer ver, nao um preco.
       priceRange: cached.priceRange ?? {}
     };

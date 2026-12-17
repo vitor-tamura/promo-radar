@@ -1,4 +1,5 @@
-import { MarketOffer } from "../../types";
+import { MarketOffer, PriceRange } from "../../types";
+import { hasPriceRange } from "../priceRange";
 import { fetchJson } from "../httpClient";
 import { decodeEntities, sanitizeListPrice, keywordTasks, SearchProvider } from "./types";
 
@@ -61,6 +62,23 @@ const toOffer = (item: NonNullable<KabumResponse["data"]>[number]): MarketOffer 
   };
 };
 
+/** Teto usado quando so ha minimo: a API exige os dois lados da faixa. */
+const OPEN_MAX = 1_000_000;
+
+/**
+ * A API aceita a faixa em `facet_filters`, um JSON em base64. Ela compara o
+ * preco cheio, entao um item com desconto pode vir um pouco abaixo do minimo; o
+ * recorte final da varredura resolve.
+ */
+const priceFilter = (range: PriceRange | undefined) => {
+  if (!hasPriceRange(range)) {
+    return "";
+  }
+
+  const json = JSON.stringify({ price: { min: Math.floor(range.min ?? 0), max: Math.ceil(range.max ?? OPEN_MAX) } });
+  return `&facet_filters=${encodeURIComponent(btoa(json))}`;
+};
+
 export const kabumProvider: SearchProvider = {
   key: "kabum",
   name: STORE_NAME,
@@ -68,12 +86,12 @@ export const kabumProvider: SearchProvider = {
   // A API responde 403 quando a chamada carrega cabecalho Origin (navegador).
   availableOnWeb: false,
   buildTasks: keywordTasks(STORE_NAME),
-  search: async (query) => {
+  search: async (query, options) => {
     if (!query) {
       return [];
     }
 
-    const url = `${API_BASE}?query=${encodeURIComponent(query)}&page_number=1&page_size=${PAGE_SIZE}`;
+    const url = `${API_BASE}?query=${encodeURIComponent(query)}&page_number=1&page_size=${PAGE_SIZE}${priceFilter(options?.priceRange)}`;
     const response = await fetchJson<KabumResponse>(url);
 
     return (response.data ?? [])

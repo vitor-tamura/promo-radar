@@ -1,4 +1,4 @@
-import { MarketOffer } from "../../types";
+import { MarketOffer, PriceRange } from "../../types";
 
 /**
  * aggregator: compara varias lojas de uma vez (Buscape, Zoom).
@@ -11,6 +11,10 @@ export type ProviderKind = "aggregator" | "store" | "curator";
 export type SearchTaskSpec = {
   query: string;
   label: string;
+};
+
+export type SearchOptions = {
+  priceRange?: PriceRange;
 };
 
 /** Loja que o usuario quer acompanhar, como a fonte precisa conhece-la. */
@@ -43,7 +47,12 @@ export type SearchProvider = {
    * os agregadores nao as indexam.
    */
   buildStoreTasks?: (stores: StoreTarget[]) => SearchTaskSpec[];
-  search: (query: string) => Promise<MarketOffer[]>;
+  /**
+   * `options.priceRange` so chega na busca dirigida. Quem sabe filtrar preco na
+   * propria consulta (Amazon, KaBuM) usa; os demais ignoram, e o recorte final
+   * acontece depois, igual para todas as fontes.
+   */
+  search: (query: string, options?: SearchOptions) => Promise<MarketOffer[]>;
 };
 
 const NEXT_DATA_OPEN = '<script id="__NEXT_DATA__" type="application/json">';

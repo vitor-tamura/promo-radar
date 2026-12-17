@@ -1,4 +1,5 @@
-import { AlertSettings, Deal } from "../../types";
+import { AlertSettings, Deal, PriceRange } from "../../types";
+import { hasPriceRange } from "../priceRange";
 
 /**
  * Ponte com a IA generativa (Claude), que mora no servidor do app publicado.
@@ -88,8 +89,19 @@ export type RefinedQuery = {
   exclude: string[];
 };
 
-export const refineQuery = async (settings: AlertSettings, term: string): Promise<RefinedQuery> => {
-  const result = await callAi<Partial<RefinedQuery>>(settings, { task: "refine", term }, REFINE_TIMEOUT_MS);
+/** So manda a faixa quando ha uma: o servidor trata ausencia como "sem limite". */
+const budget = (range: PriceRange | undefined) => (hasPriceRange(range) ? { priceRange: range } : {});
+
+export const refineQuery = async (
+  settings: AlertSettings,
+  term: string,
+  priceRange?: PriceRange
+): Promise<RefinedQuery> => {
+  const result = await callAi<Partial<RefinedQuery>>(
+    settings,
+    { task: "refine", term, ...budget(priceRange) },
+    REFINE_TIMEOUT_MS
+  );
 
   const clean = (values: unknown, max: number) =>
     (Array.isArray(values) ? values : [])
@@ -139,12 +151,13 @@ export const toCandidate = (deal: Deal): CurationCandidate => ({
 export const curateDeals = async (
   settings: AlertSettings,
   term: string,
-  candidates: CurationCandidate[]
+  candidates: CurationCandidate[],
+  priceRange?: PriceRange
 ): Promise<CurationResult> => {
   const known = new Set(candidates.map((candidate) => candidate.id));
   const result = await callAi<Partial<CurationResult>>(
     settings,
-    { task: "curate", term, candidates: candidates.slice(0, MAX_CANDIDATES) },
+    { task: "curate", term, ...budget(priceRange), candidates: candidates.slice(0, MAX_CANDIDATES) },
     CURATE_TIMEOUT_MS
   );
 
