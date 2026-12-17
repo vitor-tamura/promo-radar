@@ -136,7 +136,7 @@ export function ScanStatusPanel({ isScanning, progress, outcome, onDismiss }: Pr
       {outcome.ai ? (
         <Text style={styles.summaryText} numberOfLines={2}>
           {outcome.ai.engine === "claude"
-            ? "IA: Claude refinou a busca e revisou as escolhas."
+            ? "IA: refinou a busca e revisou as escolhas."
             : outcome.ai.error
               ? `IA: so analise local (${outcome.ai.error}).`
               : "IA: analise local por preco, avaliacoes e relevancia."}

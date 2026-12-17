@@ -229,10 +229,7 @@ function InsightRow({ deal }: { deal: Deal }) {
 
   return (
     <View style={styles.insight}>
-      <View style={styles.insightHeader}>
-        <Text style={styles.insightBadge}>{insight.source === "claude" ? "IA · CLAUDE" : "IA"}</Text>
-        <Text style={styles.insightScore}>nota de compra {insight.aiScore}</Text>
-      </View>
+      <Text style={styles.insightScore}>nota de compra {insight.aiScore}</Text>
       {details.length > 0 ? (
         <Text style={styles.insightText} numberOfLines={2}>
           {details.slice(0, 2).join(" · ")}
@@ -542,22 +539,6 @@ const useStyles = createThemedStyles((palette) => ({
     borderTopWidth: 1,
     borderTopColor: palette.border,
     gap: 3
-  },
-  insightHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8
-  },
-  insightBadge: {
-    fontSize: 10,
-    fontWeight: "900",
-    letterSpacing: 0.4,
-    color: palette.info,
-    backgroundColor: palette.infoSoft,
-    borderRadius: 4,
-    paddingHorizontal: 6,
-    paddingVertical: 1,
-    overflow: "hidden"
   },
   insightScore: {
     fontSize: 11,

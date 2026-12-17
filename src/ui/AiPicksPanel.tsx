@@ -37,11 +37,15 @@ export function AiPicksPanel({ picks, deals, ai }: Props) {
       <View style={styles.header}>
         <Text style={styles.title}>Escolhas da IA</Text>
         <Text style={styles.engine}>
-          {ai?.engine === "claude" ? "Claude + analise local" : "analise local"}
+          {ai?.engine === "claude" ? "revisado pela IA" : "analise local"}
         </Text>
       </View>
 
-      {ai?.summary ? <Text style={styles.summary}>{ai.summary}</Text> : null}
+      {ai?.summary ? (
+        <Text style={styles.summary} numberOfLines={3}>
+          {ai.summary}
+        </Text>
+      ) : null}
 
       {entries.map(({ pick, deal }) => (
         <Pressable
@@ -55,10 +59,10 @@ export function AiPicksPanel({ picks, deals, ai }: Props) {
             <Text style={styles.label}>{PICK_LABELS[pick.kind]}</Text>
             <Text style={styles.price}>{currency.format(deal.price)}</Text>
           </View>
-          <Text style={styles.dealTitle} numberOfLines={2}>
+          <Text style={styles.dealTitle} numberOfLines={1}>
             {deal.title}
           </Text>
-          <Text style={styles.reason} numberOfLines={3}>
+          <Text style={styles.reason} numberOfLines={2}>
             {deal.store} · {pick.reason}
           </Text>
         </Pressable>
@@ -81,8 +85,8 @@ export function AiPicksPanel({ picks, deals, ai }: Props) {
 
 const useStyles = createThemedStyles((palette) => ({
   panel: {
-    marginHorizontal: 20,
-    marginTop: 10,
+    // Mora no cabecalho da lista, que ja tem o recuo lateral.
+    marginBottom: 10,
     borderRadius: 10,
     borderWidth: 1,
     borderColor: palette.border,

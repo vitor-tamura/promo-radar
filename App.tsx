@@ -486,7 +486,7 @@ export default function App() {
     }
 
     await persistSettings({ aiServerUrl: url, aiAccessToken: aiTokenDraft.trim() });
-    showMessage("IA configurada", url ? "A proxima busca pela lupa ja usa o Claude." : "Sem endereco, so a analise local.");
+    showMessage("IA configurada", url ? "A proxima busca pela lupa ja usa a IA." : "Sem endereco, so a analise local.");
   };
 
   const updateFilters = async () => {
@@ -580,10 +580,6 @@ export default function App() {
                 <SearchBanner term={focusTerm} count={counts.all} onDismiss={clearSearch} />
               ) : null}
 
-              {focusTerm ? (
-                <AiPicksPanel picks={focusPicks} deals={focusDeals} ai={focusAi} />
-              ) : null}
-
               <View style={styles.segmentedWrapper}>
                 <SegmentedControl
                   value={filter}
@@ -624,6 +620,11 @@ export default function App() {
                 contentContainerStyle={styles.listContent}
                 renderItem={({ item, index }) => <DealCard deal={item} index={index} />}
                 ItemSeparatorComponent={() => <View style={styles.itemGap} />}
+                // Os destaques da IA rolam junto com a lista: fixos no topo, eles
+                // tomavam quase toda a altura do popup e a lista sumia.
+                ListHeaderComponent={
+                  focusTerm ? <AiPicksPanel picks={focusPicks} deals={focusDeals} ai={focusAi} /> : null
+                }
                 ListEmptyComponent={
                   <View style={styles.emptyState}>
                     <Text style={styles.emptyTitle}>{emptyState.title}</Text>
@@ -703,9 +704,9 @@ export default function App() {
 
               <View style={styles.preferenceRow}>
                 <View style={styles.preferenceText}>
-                  <Text style={styles.preferenceTitle}>Busca refinada pelo Claude</Text>
+                  <Text style={styles.preferenceTitle}>Busca refinada por IA</Text>
                   <Text style={styles.preferenceHint}>
-                    Na busca pela lupa, o Claude traduz o termo para o jeito que as lojas anunciam, descarta
+                    Na busca pela lupa, a IA traduz o termo para o jeito que as lojas anunciam, descarta
                     acessorio e versao errada e escolhe as melhores opcoes. A analise local — preco primeiro,
                     depois nota e avaliacoes — roda sempre, com ou sem ele.
                   </Text>
