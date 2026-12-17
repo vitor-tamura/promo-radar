@@ -708,7 +708,7 @@ export default function App() {
                   <Text style={styles.preferenceHint}>
                     Na busca pela lupa, a IA traduz o termo para o jeito que as lojas anunciam, descarta
                     acessorio e versao errada e escolhe as melhores opcoes. A analise local — preco primeiro,
-                    depois nota e avaliacoes — roda sempre, com ou sem ele.
+                    depois nota e avaliacoes — roda sempre, com ou sem ela.
                   </Text>
                 </View>
                 <Switch
