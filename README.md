@@ -408,7 +408,9 @@ ja estao no projeto:
   `https://<seu-app>.vercel.app/privacidade`. Ela descreve o codigo como ele e:
   mudou o que fica no aparelho, para onde vao os pedidos ou o que a IA recebe,
   atualize a pagina e a data dela junto.
-- **Imagens:** `docs/chrome-web-store/`. Sao cinco capturas de 1280x800
+- **Imagens:** `docs/chrome-web-store/`. O icone da loja (`icon-128.png`, arte
+  de 96x96 com margem transparente, gerado por `npm run icons`), cinco capturas
+  de 1280x800
   (`01` a `05`) e o bloco promocional pequeno de 440x280. As telas sao da
   extensao rodando uma varredura real, nao do catalogo de demonstracao.
 

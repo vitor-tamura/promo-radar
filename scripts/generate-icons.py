@@ -32,6 +32,16 @@ ASSETS_DIR = ROOT / "assets"
 WEB_ICONS_DIR = ROOT / "web" / "public" / "icons"
 WEB_PUBLIC_DIR = ROOT / "web" / "public"
 
+STORE_DIR = ROOT / "docs" / "chrome-web-store"
+"""
+A Chrome Web Store pede o icone em 128x128, com a arte em 96x96 e 16 px de
+margem transparente em volta: a loja desenha a moldura e a sombra no espaco
+que sobra. O icon128 da extensao ocupa o quadro inteiro e ficaria grande demais
+na pagina da loja.
+"""
+STORE_ICON_SIZE = 128
+STORE_ICON_ART = 96
+
 # Tamanhos que o manifesto do app web declara, mais o atalho do iPhone.
 WEB_SIZES = (192, 512)
 APPLE_TOUCH_SIZE = 180
@@ -116,6 +126,13 @@ def main() -> None:
         WEB_PUBLIC_DIR / "apple-touch-icon.png"
     )
     print("web/public/apple-touch-icon.png")
+
+    STORE_DIR.mkdir(parents=True, exist_ok=True)
+    store_icon = Image.new("RGBA", (STORE_ICON_SIZE, STORE_ICON_SIZE), (0, 0, 0, 0))
+    margin = (STORE_ICON_SIZE - STORE_ICON_ART) // 2
+    store_icon.alpha_composite(icon.resize((STORE_ICON_ART, STORE_ICON_ART), Image.LANCZOS), (margin, margin))
+    store_icon.save(STORE_DIR / "icon-128.png")
+    print("docs/chrome-web-store/icon-128.png")
 
 
 if __name__ == "__main__":
