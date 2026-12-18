@@ -1,0 +1,88 @@
+/*
+ * O CSS global trava a rolagem do documento (quem rola e a lista do app). Esta
+ * pagina e texto corrido, entao ela mesma ocupa a janela e rola por dentro.
+ */
+.scroller {
+  height: 100%;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  color: #1b2a2a;
+}
+
+.page {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 40px 20px 64px;
+  line-height: 1.6;
+  font-size: 16px;
+}
+
+.page h1 {
+  font-size: 28px;
+  line-height: 1.25;
+  margin: 0 0 4px;
+}
+
+.page h2 {
+  font-size: 19px;
+  margin: 32px 0 8px;
+}
+
+.page p,
+.page ul {
+  margin: 0 0 12px;
+}
+
+.page ul {
+  padding-left: 22px;
+}
+
+.page li {
+  margin-bottom: 6px;
+}
+
+.page code {
+  font-size: 14px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: rgba(15, 118, 110, 0.1);
+}
+
+.page a {
+  color: #0f766e;
+}
+
+.updated {
+  color: #5b6b6b;
+  margin-bottom: 28px !important;
+}
+
+.summary {
+  padding: 14px 18px;
+  border-radius: 10px;
+  background: rgba(15, 118, 110, 0.08);
+  border: 1px solid rgba(15, 118, 110, 0.2);
+}
+
+@media (prefers-color-scheme: dark) {
+  .scroller {
+    color: #dbe5e4;
+  }
+
+  .page a {
+    color: #5eead4;
+  }
+
+  .updated {
+    color: #94a3a3;
+  }
+
+  .page code {
+    background: rgba(94, 234, 212, 0.12);
+  }
+
+  .summary {
+    background: rgba(94, 234, 212, 0.07);
+    border-color: rgba(94, 234, 212, 0.25);
+  }
+}

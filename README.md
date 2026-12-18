@@ -398,6 +398,20 @@ digitado nao envelhece; o resultado da varredura, sim, e depois de seis horas el
 e descartado por descrever precos que ja mudaram, deixando o termo pronto para ser
 disparado de novo.
 
+### Chrome Web Store
+
+O cadastro na loja pede uma politica de privacidade e imagens. As duas coisas
+ja estao no projeto:
+
+- **Politica de privacidade:** a pagina `/privacidade` do app web
+  (`web/app/privacidade/page.tsx`). Depois do deploy, a URL a informar e
+  `https://<seu-app>.vercel.app/privacidade`. Ela descreve o codigo como ele e:
+  mudou o que fica no aparelho, para onde vao os pedidos ou o que a IA recebe,
+  atualize a pagina e a data dela junto.
+- **Imagens:** `docs/chrome-web-store/`. Sao cinco capturas de 1280x800
+  (`01` a `05`) e o bloco promocional pequeno de 440x280. As telas sao da
+  extensao rodando uma varredura real, nao do catalogo de demonstracao.
+
 ### Como o ZIP e montado
 
 ```bash
