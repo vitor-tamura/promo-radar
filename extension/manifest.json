@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Promo Radar",
   "version": "0.1.0",
-  "description": "Radar de promocao, cupom e erro de preco nas lojas brasileiras, com varredura e alerta em segundo plano.",
+  "description": "Radar de promoções, cupons e erros de preço nas lojas brasileiras, com varredura e alerta em segundo plano.",
   "action": {
     "default_popup": "popup.html",
     "default_title": "Promo Radar",
