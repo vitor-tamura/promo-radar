@@ -16,7 +16,15 @@ export const metadata: Metadata = {
   icons: {
     icon: "/icons/icon192.png",
     apple: "/icons/icon192.png"
-  }
+  },
+  /*
+   * Prova de dono do site para o Google Search Console, que a Chrome Web Store
+   * exige para aceitar o app como "site oficial" da extensao. O codigo vem da
+   * variavel GOOGLE_SITE_VERIFICATION na Vercel; sem ela a meta nao sai.
+   */
+  ...(process.env.GOOGLE_SITE_VERIFICATION
+    ? { verification: { google: process.env.GOOGLE_SITE_VERIFICATION } }
+    : {})
 };
 
 export const viewport: Viewport = {

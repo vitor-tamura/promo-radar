@@ -57,8 +57,30 @@ O Promo Radar não tem vínculo com as lojas e sites citados.
 | Ícone da loja | `docs/chrome-web-store/icon-128.png` |
 | Capturas de tela | `01-radar.png` a `05-alertas.png`, nessa ordem |
 | Bloco promocional pequeno | `promo-440x280.png` |
-| Site oficial | https://github.com/vitor-tamura/promo-radar |
+| Site oficial | Deixe em branco (é opcional), ou veja abaixo |
+| Página inicial | https://github.com/vitor-tamura/promo-radar |
 | Suporte | https://github.com/vitor-tamura/promo-radar/issues |
+
+### Site oficial
+
+O campo **Site oficial** só aceita um site que você provou ser seu no Google
+Search Console, com a mesma conta Google do painel. Um endereço do GitHub não
+serve, porque não dá para pôr a prova de dono numa página do GitHub. Como o
+campo é opcional, dá para publicar sem ele.
+
+Para usar o app da Vercel como site oficial:
+
+1. Em https://search.google.com/search-console, adicione uma propriedade do tipo
+   **Prefixo do URL** com `https://<seu-app>.vercel.app/`. Uma propriedade
+   **Domínio** não funciona, porque pede um registro DNS em `vercel.app`, que não
+   é seu.
+2. Escolha a verificação por **Tag HTML** e copie só o valor de `content`, o
+   código que vem dentro de `<meta name="google-site-verification" content="...">`.
+3. Na Vercel, em **Settings › Environment Variables**, crie
+   `GOOGLE_SITE_VERIFICATION` com esse código e faça um novo deploy. O app passa a
+   publicar a meta tag (`web/app/layout.tsx`).
+4. No Search Console, clique em **Verificar**.
+5. No painel da Chrome Web Store, o site aparece na lista do campo **Site oficial**.
 
 ---
 
