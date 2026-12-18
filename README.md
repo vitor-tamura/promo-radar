@@ -139,8 +139,9 @@ Mensagem sem nome ou sem preco e cupom (aviso, enquete, lista de cupons) fica de
 fora, e no feed vale so o que saiu nos ultimos tres dias. As ofertas passam pelo
 filtro de palavras-chave: canal geral posta de perfume a pneu.
 
-Os canais ficam em **Alertas › Canais do Telegram**. Vem quatro ligados
-(`ofertasdecomputador`, `nerdofertas`, `promotop`, `CanaltechOfertas`), com os
+Os canais ficam em **Alertas › Canais do Telegram**. Vem cinco ligados
+(`ofertasdecomputador`, `nerdofertas`, `promotop`, `CanaltechOfertas`,
+`hardmob_promo`), com os
 nomes verdadeiros: alguns enderecos de `t.me` sao apelidos de outro canal —
 `t.me/s/promobit`, por exemplo, mostra o "ofertasdecomputador", que nao e do
 Promobit. Canal sem previa publica aparece no painel da varredura com esse aviso.
@@ -152,6 +153,20 @@ O Pelando responde a qualquer leitura automatizada com o desafio do Cloudflare
 radar nao contorna isso. Os caminhos que respeitam essa decisao sao uma API ou
 parceria oficial com o Pelando, ou um canal publico deles no Telegram, se houver
 um com previa aberta — nesse caso basta acrescenta-lo em Alertas.
+
+### E o forum do Hardmob?
+
+O forum de promocoes do Hardmob (`hardmob.com.br/forums/407-Promocoes`) tem o
+mesmo desafio do Cloudflare em todas as portas: a pagina do forum, o feed RSS do
+vBulletin (`external.php`) e o arquivo (`archive/`). O `robots.txt` deles tambem
+veta agentes por nome. O radar nao le o forum.
+
+O que entra no lugar e o canal `hardmob_promo` no Telegram, que vem ligado. Ele
+se declara **nao oficial** e nao espelha os topicos do forum: publica ofertas de
+Amazon, Mercado Livre e Shopee com link de afiliado. Medindo a previa, 14 de 20
+mensagens viram oferta com loja e preco; as demais sao avisos sem preco.
+Alguns posts abrem com o selo "Minimo historico: o mais barato em 90 dias", que
+o leitor pula para chegar ao nome do produto.
 
 ## Inteligencia artificial
 

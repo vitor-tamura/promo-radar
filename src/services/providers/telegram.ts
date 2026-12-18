@@ -101,6 +101,9 @@ const isNoise = (line: string) =>
   /R\$|https?:\/\/|cupo[mn]|grupos?\b|link\b|acesse|resgate|frete|parcel|pix\b|^por:?\s/i.test(line) ||
   /\?$/.test(line) ||
   /^(quer|olha|corre|aproveit|imperd|baixou|caiu|bora|vem|chegou|pre[cç]o|valor|veja|confira|produto|c[oó]digo)\b/i.test(line) ||
+  // Selo de historico que alguns canais poem antes do nome ("Minimo historico: o
+  // mais barato em 90 dias", "Menor preco em 30 dias").
+  /^(m[ií]nimo\s+hist[oó]rico|menor\s+pre[cç]o)\b/i.test(line) ||
   // Chamada gritada ("TOP PRECO!!", "CUIDADO ..."). Nome de produto em
   // maiusculas quase sempre tem numero de modelo ("ASUS TUF A16 FA607NUQ").
   (uppercaseRatio(line) > 0.85 && (!/\d/.test(line) || /!$/.test(line)));
