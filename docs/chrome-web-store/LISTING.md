@@ -80,6 +80,9 @@ Para usar o app da Vercel como site oficial:
    outra conta, crie na Vercel, em **Settings › Environment Variables**, a
    variável `GOOGLE_SITE_VERIFICATION` com o seu código: ela tem precedência. Faça
    um novo deploy.
+   O app tambem serve o arquivo de verificacao do Google,
+   `web/public/google822c910676f5c298.html`, na raiz do site. Os dois metodos
+   (tag HTML e arquivo HTML) valem: basta um passar.
 4. No Search Console, clique em **Verificar**.
 5. No painel da Chrome Web Store, o site aparece na lista do campo **Site oficial**.
 
