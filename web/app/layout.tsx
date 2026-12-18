@@ -1,6 +1,9 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
+/** Codigo da meta google-site-verification do Search Console do dono do app. */
+const GOOGLE_SITE_VERIFICATION = "4cRTz59kl9f_CxLmFJv1wvdoT2AEKf7QBc3Ja9oiNUI";
+
 export const metadata: Metadata = {
   title: "Promo Radar",
   description:
@@ -19,12 +22,11 @@ export const metadata: Metadata = {
   },
   /*
    * Prova de dono do site para o Google Search Console, que a Chrome Web Store
-   * exige para aceitar o app como "site oficial" da extensao. O codigo vem da
-   * variavel GOOGLE_SITE_VERIFICATION na Vercel; sem ela a meta nao sai.
+   * exige para aceitar o app como "site oficial" da extensao. Nao e segredo: o
+   * codigo aparece no HTML de qualquer forma. A variavel GOOGLE_SITE_VERIFICATION
+   * na Vercel tem precedencia, para um deploy de outra pessoa provar o proprio.
    */
-  ...(process.env.GOOGLE_SITE_VERIFICATION
-    ? { verification: { google: process.env.GOOGLE_SITE_VERIFICATION } }
-    : {})
+  verification: { google: process.env.GOOGLE_SITE_VERIFICATION || GOOGLE_SITE_VERIFICATION }
 };
 
 export const viewport: Viewport = {
